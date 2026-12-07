@@ -205,42 +205,36 @@ export async function fetchEvanMiyaRankings(browser: BrowserContext) {
 			'👠': 'cinderella'
 		};
 
-		// Header text -> DB column. 'Preseason Roster Rank' is shown as 'Roster Rank' once the season starts.
+		// Column id (data-col) -> DB column. Matched by id, not header text: around Dec 1, 2026 EvanMiya
+		// renamed 'Relative Rating' to 'Net Rating' and 'Opponent/Pace Adjust' to 'Tilt' but kept the ids.
 		const COLUMN_MAP: Record<string, string> = {
 			rank: 'relative_ranking',
 			team: 'team',
-			o_rate: 'o_rate',
-			d_rate: 'd_rate',
-			relative_rating: 'relative_rating',
-			roster_rank: 'roster_rank',
-			preseason_roster_rank: 'roster_rank',
-			opponent_adjust: 'opponent_adjust',
-			pace_adjust: 'pace_adjust',
-			off_rank: 'off_rank',
-			def_rank: 'def_rank',
-			true_tempo: 'true_tempo',
-			tempo_rank: 'tempo_rank',
-			injury_rank: 'injury_rank',
-			home_rank: 'home_rank',
-			kill_shots_per_game: 'kill_shots_per_game',
-			kill_shots_conceded_per_game: 'kill_shots_conceded_per_game',
-			kill_shots_margin_per_game: 'kill_shots_margin_per_game',
-			total_kill_shots: 'total_kill_shots',
-			total_kill_shots_conceded: 'total_kill_shots_conceded',
-			d1_wins: 'd1_wins',
-			d1_losses: 'd1_losses'
+			obpr: 'o_rate',
+			dbpr: 'd_rate',
+			bpr: 'relative_rating',
+			opponentAdjust: 'opponent_adjust',
+			paceAdjust: 'pace_adjust',
+			offRank: 'off_rank',
+			defRank: 'def_rank',
+			tempo: 'true_tempo',
+			tempoRank: 'tempo_rank',
+			rankInj: 'injury_rank',
+			homeRank: 'home_rank',
+			preRosterRank: 'roster_rank',
+			runsPerGame: 'kill_shots_per_game',
+			runsConcededPerGame: 'kill_shots_conceded_per_game',
+			runsMargin: 'kill_shots_margin_per_game',
+			runsTotal: 'total_kill_shots',
+			runsConcededTotal: 'total_kill_shots_conceded',
+			wins: 'd1_wins',
+			losses: 'd1_losses'
 		};
 
-		const columns = Array.from(document.querySelectorAll('[role=columnheader]')).map(
-			h =>
-				COLUMN_MAP[
-					h
-						.textContent!.toLowerCase()
-						.replaceAll(/[^a-z0-9 -]/g, '')
-						.trim()
-						.replaceAll(/[ -]+/g, '_')
-				]
-		);
+		// Name the missing columns instead of saving blanks or failing later on NaN z-scores
+		const ids = new Set(Array.from(document.querySelectorAll('[role=columnheader]')).map(h => h.getAttribute('data-col')));
+		const missing = Object.keys(COLUMN_MAP).filter(id => !ids.has(id));
+		if (missing.length) throw new Error(`EvanMiya columns not found: ${missing.join(', ')}`);
 
 		// '2026-27' -> 27
 		const season = parseInt(document.querySelector('#tr-year')!.textContent!.trim().split('-')[1]);
@@ -250,8 +244,8 @@ export async function fetchEvanMiyaRankings(browser: BrowserContext) {
 		return rows.map(row => {
 			const team: Record<string, unknown> = {};
 
-			row.querySelectorAll('[role=cell]').forEach((td, i) => {
-				const column = columns[i];
+			row.querySelectorAll('[role=cell]').forEach(td => {
+				const column = COLUMN_MAP[td.getAttribute('data-col')!];
 				if (!column) return;
 
 				if (column === 'team') {
