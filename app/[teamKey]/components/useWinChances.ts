@@ -4,8 +4,8 @@ import type { ParsedEspnGame } from '@/lib/espn/schedule';
 import { useEffect, useState } from 'react';
 
 // Model win chances for upcoming games, from the same ML endpoint the game page uses
-// (/api/games/predict). The model takes a home and an away team; neutral-site games are sent with
-// this team as home, the same approximation the endpoint has always had for neutral games.
+// (/api/games/predict). Sent by game id so the endpoint uses ESPN's home/away for the game, the
+// same pair the game page predicts; home/away is only a fallback for a game not in espn_games.
 const cache = new Map<string, Promise<number | null>>();
 
 function fetchChance(teamKey: string, game: ParsedEspnGame): Promise<number | null> {
@@ -15,7 +15,7 @@ function fetchChance(teamKey: string, game: ParsedEspnGame): Promise<number | nu
 		const [home, away] = game.homeAway === 'away' ? [opp, teamKey] : [teamKey, opp];
 		cache.set(
 			key,
-			fetch(`/api/games/predict?home=${home}&away=${away}`)
+			fetch(`/api/games/predict?game=${game.game_id}&home=${home}&away=${away}`)
 				.then(r => (r.ok ? r.json() : null))
 				.then(d => {
 					if (!d || d.error) return null;
