@@ -64,23 +64,30 @@ export default function TeamCharts({ className }: { className?: string }) {
 	});
 
 	// Last season's points go under *_prev keys (drawn faded), then a run of empty
-	// "offseason" slots stands in for the summer before this season starts
+	// "offseason" slots stands in for the summer before this season starts. Days a model
+	// missed inside a season are filled with an estimate (estimateGaps).
 	const buildData = (point: (h: HistoryRow) => Record<string, number | undefined>) => {
 		const rows = Object.values(history).sort((a, b) => a.date.localeCompare(b.date));
-		const current = rows
-			.filter(h => h.season === season)
-			.map(h => ({ date: h.date, ...point(h), full: h, comp: compositeFor(h) }));
+		const current = estimateGaps(
+			rows
+				.filter(h => h.season === season)
+				.map(h => ({ date: h.date, ...point(h), full: h, comp: compositeFor(h) })),
+			LINES.map(l => l.key)
+		);
 
 		if (seasonRange !== 'two') return current;
 
-		const previous = rows
-			.filter(h => h.season === season - 1)
-			.map(h => ({
-				date: h.date,
-				...Object.fromEntries(Object.entries(point(h)).map(([k, v]) => [`${k}_prev`, v])),
-				full: h,
-				comp: compositeFor(h)
-			}));
+		const previous = estimateGaps(
+			rows
+				.filter(h => h.season === season - 1)
+				.map(h => ({
+					date: h.date,
+					...Object.fromEntries(Object.entries(point(h)).map(([k, v]) => [`${k}_prev`, v])),
+					full: h,
+					comp: compositeFor(h)
+				})),
+			LINES.map(l => `${l.key}_prev`)
+		);
 
 		if (!previous.length) return current;
 
@@ -379,6 +386,8 @@ function ChartCard({
 
 											// The composite line is the combo for the selected sources, not the row's default
 											const src = name === 'composite' ? (item.payload.comp ?? {}) : item.payload.full;
+											// A day the model had no data: the line is an estimate, so there is no number to show
+											const estimated = (item.payload.estimated as string[] | undefined)?.includes(item.dataKey as string);
 
 											return (
 												<div key={item.dataKey as string} className="flex w-full items-center gap-2">
@@ -388,10 +397,16 @@ function ChartCard({
 													/>
 													{chartConfig[name as keyof typeof chartConfig]?.label || name}
 													<div className="text-foreground ml-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums">
-														{Math.round(src[key] * 100) / 100}
-														<span className="text-muted-foreground font-normal ml-0.5">
-															{name === 'net' || src[rankKey || key + '_rank']}
-														</span>
+														{estimated ? (
+															<span className="text-muted-foreground font-normal italic">est.</span>
+														) : (
+															<>
+																{Math.round(src[key] * 100) / 100}
+																<span className="text-muted-foreground font-normal ml-0.5">
+																	{name === 'net' || src[rankKey || key + '_rank']}
+																</span>
+															</>
+														)}
 													</div>
 												</div>
 											);
@@ -448,6 +463,47 @@ const sourceOrder = ['kp', 'em', 'bt', 'net'];
 const OFFSEASON = 'offseason-';
 const isOffseason = (date: string) => date.startsWith(OFFSEASON);
 const baseKey = (dataKey: string) => dataKey.replace(/_prev$/, '');
+
+// Days a model has no data between two days it does (e.g. EvanMiya's broken scraper, Dec 1-6, 2026)
+// get an estimate, so the line doesn't stop or cut straight across. Each missing day makes the
+// average move of the other models that have every one of those days, and the rest of the model's
+// own change between its two real days goes on the days those models moved most, so the line still
+// lands on both real values. (Hiding real days in November and guessing them, this came closest.)
+// No other model has those days: a straight line. Days before a model's first day or after its last
+// stay empty, and each season is estimated on its own. Rows list their estimated keys for the tooltip.
+function estimateGaps<T extends Record<string, unknown>>(rows: T[], keys: string[]): (T & { estimated?: string[] })[] {
+	const real = (v: unknown): v is number => typeof v === 'number' && !Number.isNaN(v);
+	const out = rows.map(r => ({ ...r })) as (T & { estimated?: string[] })[];
+	const models = keys.filter(k => !k.startsWith('composite'));
+
+	for (const key of keys) {
+		for (let i = 0; i < rows.length; i++) {
+			if (real(rows[i][key])) continue;
+			let j = i;
+			while (j < rows.length && !real(rows[j][key])) j++;
+			const a = i - 1;
+			const b = j;
+			i = j;
+			if (a < 0 || b >= rows.length) continue;
+
+			const refs = models.filter(m => m !== key && rows.slice(a, b + 1).every(r => real(r[m])));
+			const ref = (k: number) => (refs.length ? refs.reduce((sum, m) => sum + (rows[k][m] as number), 0) / refs.length : 0);
+			const moved = (k: number) => Math.abs(ref(k) - ref(k - 1));
+			let total = 0;
+			for (let k = a + 1; k <= b; k++) total += moved(k);
+
+			const start = rows[a][key] as number;
+			const rest = (rows[b][key] as number) - start - (ref(b) - ref(a));
+			let share = 0;
+			for (let k = a + 1; k < b; k++) {
+				share += total > 0 ? moved(k) / total : 1 / (b - a);
+				(out[k] as Record<string, unknown>)[key] = start + ref(k) - ref(a) + rest * share;
+				(out[k].estimated ??= []).push(key);
+			}
+		}
+	}
+	return out;
+}
 
 const LINES = [
 	{ key: 'composite', source: 'Composite', color: MODEL_COLORS.composite, dashOffset: null },
