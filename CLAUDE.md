@@ -62,6 +62,15 @@ app/
     RankingsContext.tsx        # Rankings for client components: page-provided subset, or full list fetched from /api/rankings (RankingsGate shows the loader)
     TeamProfileContext.tsx     # Team profile data provider
     CookieContext.tsx          # Cookie-based persistent state (useCookie hook)
+  custom-adjustments/
+    page.tsx                  # Custom Adjustments (code name: whatif): edit games / dates / weighting, see every model and the composite re-ranked
+    components/
+      WhatIfClient.tsx        # Fetches /api/whatif, holds the scenario (saved in localStorage), runs the models in the browser
+      GamesPanel.tsx          # Team picker, per-model tiles, a team's games with each game's impact, its games to come with what a win / loss would do; a game opens a popup to flip result / change score / remove / set a result
+      useGameImpacts.ts       # Works out each game's impact, and each coming game's win / loss preview, a few at a time between frames
+      SettingsPanel.tsx       # Date range, venue, conference, preseason and recency weighting, composite models
+      ResultsTable.tsx        # All teams: adjusted rank, places moved and rating per model
+      AccuracyCard.tsx        # How far each recreated model is from the real one
   march/
     page.tsx                  # March Madness analysis tool (server component)
     components/
@@ -71,6 +80,7 @@ app/
     factors/
       page.tsx                # Dedicated style factors route (/march/factors)
   api/
+    whatif/route.ts           # One season's games, games to come + published and preseason ratings for the Custom Adjustments page
     games/predict/route.ts    # Proxies to FastAPI ML server (general game predictions)
     games/similar/route.ts    # Similar opponent finder (returns categorized game lists)
     teams/ratings/route.ts    # Team ratings lookup across all sources
@@ -89,6 +99,12 @@ lib/
   rankings/
     profile.ts                # getTeamProfile(), getSeasonSnapshots(), getMarchPageData(), getBracketPageData()
     team-stats.ts             # Stats tab sections: every stat ranked against all D1 teams that season
+  whatif/
+    engine.ts                 # Rating solver: opponent-adjusted offense/defense from game results, plus a wins-only rating
+    models.ts                 # Tuned settings that make the engine imitate KenPom, EvanMiya, BartTorvik and NET
+    whatif.ts                 # Scenario (edits, dates, weighting) -> every model + composite, now and adjusted. Client-safe
+    data.ts                   # Server: builds the /api/whatif payload
+    sync.ts                   # Fills missing games and neutral-site flags in espn_games, and the games to come in upcoming_games, from ESPN (startup + daily)
   bracket/
     predictions.ts            # Auto-fill algorithm: initializeBracket(), autoFillBracket(), computeBlendedProbability()
     evaluation.ts             # Bracket realism scoring (0-100), style tiers, finding severity levels
@@ -97,6 +113,7 @@ lib/
     espn-stats.ts             # EspnStats interface (250+ columns)
     espn-team-ids.ts          # ESPN ID to team_key mapping
 scripts/
+  whatif/                     # Tuning the Custom Adjustments models against the real ones (README.md there)
   scrape-tournament.ts        # Scrapes ESPN bracket + fetches games, saves to tournament_games + espn_games
   simulate-brackets.ts        # Bracket simulation: runs N auto-fills, compares to historical benchmarks
   simulate-historical.ts      # Multi-season validation: loads past tournament fields (2015-2024), runs sims per year
@@ -127,6 +144,7 @@ ml/
 - `espn_stats` - ESPN team stats (250+ columns, joins on `season` not `date`)
   - Opponent stats (opp_off_*) only available from ~2014-15 season onward
 - `espn_games` - Game data (date is TEXT type, not DATE - need ::date cast in joins)
+- `upcoming_games` - Games not played yet between two Division I teams (game_id PK, season 4-digit, date DATE, home_team_key, away_team_key, neutral_site), refreshed daily from ESPN's scoreboard for Custom Adjustments
 - `tournament_games` - NCAA tournament bracket data (game_id PK → espn_games, season, region, round, team_a_key/team_b_key, team_a_seed/team_b_seed)
   - Data from 2002-2025 (no 2020), 63 games/season pre-2011, 67 after (First Four)
   - Regions: SOUTH, EAST, WEST, MIDWEST, Final Four, First Four
@@ -137,7 +155,7 @@ ml/
 ### Column Quirks
 - BartTorvik columns starting with numbers need quoting: `b."3p_pct"`, `b."2p_pct"`
 - `espn_games.date` is TEXT, rating tables use DATE - need explicit `::date` cast in joins
-- `espn_games` columns: game_id, season, date, status, home_team_key, away_team_key, home_score, away_score, home_won, away_won, home_stats, away_stats
+- `espn_games` columns: game_id, season, date, status, home_team_key, away_team_key, home_score, away_score, home_won, away_won, home_stats, away_stats, neutral_site (boolean, null until the Custom Adjustments sync has seen the game)
 - `espn_stats` has no date column - one row per team per season
 - `team_data` columns: team_key, name (not team_name), abbreviation, color, secondary_color, espn_id, school, mascot, nickname, short_name
 
@@ -228,6 +246,20 @@ ml/
 - `scripts/simulate-brackets.ts`: Runs N sims with current year's team pool, outputs per-bracket details and aggregate stats vs historical benchmarks
 - `scripts/simulate-historical.ts`: Loads actual tournament fields from 2015-2024, approximates march scores from DB data, runs 50 sims per season for cross-year validation
 - Run with: `DATABASE_URL="..." npx tsx scripts/simulate-brackets.ts`
+
+## Custom Adjustments (`/custom-adjustments`)
+- The page is called "Custom Adjustments" everywhere a user sees it, including its address. The code behind it keeps the older name `whatif` (`lib/whatif`, `/api/whatif`, `scripts/whatif`, `WhatIfClient`, the `whatif:v1:<season>` localStorage key)
+- Recreates KenPom, EvanMiya, BartTorvik and NET from game results so games can be flipped, rescored or removed, games to come given a result, dates narrowed, and preseason / recency weighting switched off. Details and accuracy: `scripts/whatif/README.md`
+- One engine (`lib/whatif/engine.ts`), four tuned settings (`lib/whatif/models.ts`). Everything runs in the browser from one `/api/whatif` payload (about 270 KB); a run takes about 25 ms
+- Default mode "Published + change": real rating + (recreation of the scenario - recreation of the real season). With nothing changed it equals the rankings page exactly. "Recreated" shows the recreation's own numbers
+- The composite is rebuilt the way `computeAverageZScores` does it; any change to that must be mirrored in `composite()` in `lib/whatif/whatif.ts`
+- Needs every finished game in `espn_games` with `neutral_site` set, and the games to come in `upcoming_games`: `lib/whatif/sync.ts` (60 s after start, then 6:30 AM daily)
+- Games not played yet ("Upcoming" under a team's games): a result set for one is kept in `scenario.future` and counts as played on the day of the latest real game, at full weight (the as-of date never moves forward). Unset rows show the score the ratings expect (`projectGame`) and what a win / loss would do (`outcomePreviews`, by `typicalScore`); setting that result moves the team by exactly that. A result for a game since played is dropped on load
+- Game impact (bar + number on each game row): the team's adjusted rating minus what it would be without that game, per model and for the composite (`gameImpacts` in `lib/whatif/whatif.ts`). Each is a re-run of all four models started from the scenario's answer (about 5 ms), done a few per frame by `useGameImpacts`. Removing a game changes the team's rating by exactly its impact
+- A game row is one button that opens a popup (`GameDialog` in `GamesPanel.tsx`, shadcn `Dialog`): score boxes and margin slider that apply as you type, Flip result, Remove, Back to the real score, the game's impact on all five models, and the team's tiles. Its header and footer stay put while the middle scrolls
+- The "Add a game" button was removed (Dec 2026). `scenario.added` is still counted, so a scenario saved with added games keeps them (each can be deleted from its popup); nothing creates new ones
+- UI text calls KenPom / EvanMiya / BartTorvik / NET "models"
+- Not in the nav yet: reached by typing `/custom-adjustments` (`UNLISTED_PAGES` in `components/Header.tsx` gives it its phone header title)
 
 ## Docker / Deployment
 - `docker-compose.yml` with `web` (Next.js) and `ml` (FastAPI) services

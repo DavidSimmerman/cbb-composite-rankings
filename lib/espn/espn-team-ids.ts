@@ -348,6 +348,7 @@ export const ESPN_TEAM_IDS: Record<string, string> = {
 	washington: '264',
 	washington_st: '265',
 	weber_st: '2692',
+	west_florida: '2697',
 	west_georgia: '2698',
 	west_virginia: '277',
 	western_carolina: '2717',

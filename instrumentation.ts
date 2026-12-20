@@ -47,6 +47,17 @@ export async function register() {
 			saveScoreboardGames(date);
 		});
 
+		// Custom Adjustments needs every finished game of the season with its neutral-site flag, and the
+		// games still to be played. Fill any holes shortly after start, then each morning once
+		// yesterday's games are in.
+		const { syncSeasonGames, syncUpcomingGames } = await import('./lib/whatif/sync');
+		const syncGames = () =>
+			syncSeasonGames()
+				.then(() => syncUpcomingGames())
+				.catch(e => console.error('[whatif sync] failed:', e));
+		setTimeout(syncGames, 60_000);
+		cron.schedule('30 6 * * *', syncGames);
+
 		const { updateTeamData } = await import('./lib/espn/espn-team-data');
 
 		cron.schedule('0 0 1 * *', () => {

@@ -192,7 +192,15 @@ function saveGameToDb(gameId: string, game: PartialGame): void {
 			home.stats ? JSON.stringify(home.stats) : null,
 			away.stats ? JSON.stringify(away.stats) : null
 		]
-	).catch(err => console.error(`Failed to save game ${gameId} to db:`, err));
+	)
+		.then(() => {
+			// Its own statement so a database without the column (migration not applied) still saves games
+			if (game.neutral_site === undefined) return;
+			return db
+				.query('UPDATE espn_games SET neutral_site = $2 WHERE game_id = $1', [gameId, game.neutral_site])
+				.catch(() => {});
+		})
+		.catch(err => console.error(`Failed to save game ${gameId} to db:`, err));
 }
 
 // ── Betting lines ──
@@ -385,6 +393,22 @@ export async function getPartialGames(gameIds: string[]): Promise<Map<string, Pa
 	}
 
 	return dbGames;
+}
+
+/**
+ * Fetches these games from ESPN and stores them, whatever is already saved (getPartialGames leaves
+ * an old row that never reached "final" alone). A few at a time. Returns how many came back.
+ */
+export async function refetchGames(gameIds: string[], concurrency = 6): Promise<number> {
+	let fetched = 0;
+	for (let i = 0; i < gameIds.length; i += concurrency) {
+		const results = await Promise.allSettled(gameIds.slice(i, i + concurrency).map(id => fetchFromEspn(id)));
+		for (const r of results) {
+			if (r.status === 'fulfilled') fetched++;
+			else console.error('Failed to fetch game from ESPN:', r.reason);
+		}
+	}
+	return fetched;
 }
 
 export async function getGame(gameId: string): Promise<Game> {

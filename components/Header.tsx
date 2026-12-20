@@ -18,6 +18,8 @@ const NAV_LINKS: { href: string; label: string; short: string; Icon: typeof Layo
 	{ href: '/games', label: 'Scoreboard', short: 'Scores', Icon: CalendarDays },
 	{ href: '/march', label: 'March', short: 'March', Icon: Trophy, locked: true }
 ];
+// Pages that are not in the nav yet still get their name in the phone header
+const UNLISTED_PAGES = [{ href: '/custom-adjustments', label: 'Custom Adjustments' }];
 
 export default function Header() {
 	const [search, setSearch] = useState('');
@@ -39,7 +41,7 @@ export default function Header() {
 	}, [fuse, search]);
 
 	const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
-	const section = NAV_LINKS.find(link => isActive(link.href))?.label ?? 'CBB Composite';
+	const section = [...NAV_LINKS, ...UNLISTED_PAGES].find(link => isActive(link.href))?.label ?? 'CBB Composite';
 
 	function updateSearch(value: string) {
 		setSearch(value);

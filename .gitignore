@@ -47,3 +47,6 @@ ml/models/*.json
 !ml/models/.gitkeep
 __pycache__/
 *.pyc
+
+# what-if calibration data (scripts/whatif)
+/.whatif-cache/
