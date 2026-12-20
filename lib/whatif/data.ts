@@ -83,10 +83,18 @@ async function loadUpcoming(season: number): Promise<UpcomingDbRow[]> {
 	}
 }
 
-const MODEL_TABLES: Record<EfficiencyModelKey, { table: string; off: string; def: string; rating: string }> = {
-	kp: { table: 'kenpom_rankings', off: 'offensive_rating', def: 'defensive_rating', rating: 'net_rating' },
-	em: { table: 'evanmiya_rankings', off: 'o_rate', def: 'd_rate', rating: 'relative_rating' },
-	bt: { table: 'barttorvik_rankings', off: 'adjoe', def: 'adjde', rating: 'barthag' }
+// `ranks`: the model's own overall / offense / defense rank columns. The z-score of a number is in
+// the column named after it plus `_zscore`.
+const MODEL_TABLES: Record<EfficiencyModelKey, { table: string; off: string; def: string; rating: string; ranks: [string, string, string] }> = {
+	kp: {
+		table: 'kenpom_rankings',
+		off: 'offensive_rating',
+		def: 'defensive_rating',
+		rating: 'net_rating',
+		ranks: ['rank', 'offensive_rating_rank', 'defensive_rating_rank']
+	},
+	em: { table: 'evanmiya_rankings', off: 'o_rate', def: 'd_rate', rating: 'relative_rating', ranks: ['relative_ranking', 'off_rank', 'def_rank'] },
+	bt: { table: 'barttorvik_rankings', off: 'adjoe', def: 'adjde', rating: 'barthag', ranks: ['barthag_rank', 'adjoe_rank', 'adjde_rank'] }
 };
 
 interface RatingRow {
@@ -150,7 +158,13 @@ async function build(seasonArg?: number): Promise<WhatIfPayload> {
 			date: String(list[0].date).slice(0, 10),
 			off: align(list, r => r[cols.off]),
 			def: align(list, r => r[cols.def]),
-			rating: align(list, r => r[cols.rating])
+			rating: align(list, r => r[cols.rating]),
+			rank: align(list, r => r[cols.ranks[0]]),
+			offRank: align(list, r => r[cols.ranks[1]]),
+			defRank: align(list, r => r[cols.ranks[2]]),
+			z: align(list, r => r[`${cols.rating}_zscore`]),
+			offZ: align(list, r => r[`${cols.off}_zscore`]),
+			defZ: align(list, r => r[`${cols.def}_zscore`])
 		};
 	};
 
@@ -173,7 +187,13 @@ async function build(seasonArg?: number): Promise<WhatIfPayload> {
 			kp: published(snapshot.kenPom, 'kp'),
 			em: published(snapshot.evanMiya, 'em'),
 			bt: published(snapshot.bartTorvik, 'bt'),
-			net: snapshot.net.length ? { date: String(snapshot.net[0].date).slice(0, 10), rank: align(snapshot.net, r => r.rank) } : null
+			net: snapshot.net.length
+				? {
+						date: String(snapshot.net[0].date).slice(0, 10),
+						rank: align(snapshot.net, r => r.rank),
+						z: align(snapshot.net, r => r.rank_zscore)
+					}
+				: null
 		},
 		preseason: { kp: preseason(kpPre), em: preseason(emPre), bt: preseason(btPre) },
 		ratingScale,

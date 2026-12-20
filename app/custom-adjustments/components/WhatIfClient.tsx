@@ -10,6 +10,7 @@ import {
 	gameCounts,
 	isDefaultScenario,
 	MODEL_KEYS,
+	publishedModels,
 	recreationAccuracy,
 	scenarioGames,
 	unpackPayload,
@@ -84,7 +85,8 @@ export default function WhatIfClient() {
 interface Saved {
 	scenario: Scenario;
 	anchored: boolean;
-	sources: ModelKey[];
+	/** Models picked for the composite; null: the ones the real composite uses (publishedModels) */
+	sources: ModelKey[] | null;
 	team: number;
 }
 
@@ -101,9 +103,9 @@ function defaultTeam(data: WhatIfData): number {
 }
 
 function loadSaved(data: WhatIfData): Saved {
-	const fresh: Saved = { scenario: DEFAULT_SCENARIO, anchored: true, sources: [...MODEL_KEYS], team: defaultTeam(data) };
+	const fresh: Saved = { scenario: DEFAULT_SCENARIO, anchored: true, sources: null, team: defaultTeam(data) };
 	try {
-		const raw = JSON.parse(localStorage.getItem(storageKey(data.season)) ?? 'null') as (Partial<Saved> & { teamKey?: string }) | null;
+		const raw = JSON.parse(localStorage.getItem(storageKey(data.season)) ?? 'null') as (Partial<Saved> & { teamKey?: string; v?: number }) | null;
 		if (!raw?.scenario) return fresh;
 		const ids = new Set(data.games.map(g => g.id));
 		const unplayed = new Set(data.upcoming.map(g => g.id));
@@ -118,9 +120,10 @@ function loadSaved(data: WhatIfData): Saved {
 			// a result set for a game that has since been played (or dropped from the schedule) is let go
 			future: Object.fromEntries(Object.entries(s.future ?? {}).filter(([id]) => unplayed.has(id)))
 		};
-		const sources = MODEL_KEYS.filter(k => (raw.sources ?? MODEL_KEYS).includes(k));
+		// Before v2 the list was always saved, so all four meant "nothing picked"
+		const picked = Array.isArray(raw.sources) && (raw.v === 2 || raw.sources.length < MODEL_KEYS.length) ? MODEL_KEYS.filter(k => raw.sources!.includes(k)) : [];
 		const team = data.teams.findIndex(t => t.key === raw.teamKey);
-		return { scenario, anchored: raw.anchored !== false, sources: sources.length ? sources : [...MODEL_KEYS], team: team >= 0 ? team : fresh.team };
+		return { scenario, anchored: raw.anchored !== false, sources: picked.length ? picked : null, team: team >= 0 ? team : fresh.team };
 	} catch {
 		return fresh;
 	}
@@ -144,17 +147,18 @@ function Workspace({ data }: { data: WhatIfData }) {
 	const [initial] = useState(() => loadSaved(data));
 	const [scenario, setScenario] = useState(initial.scenario);
 	const [anchored, setAnchored] = useState(initial.anchored);
-	const [sources, setSources] = useState(initial.sources);
+	const [pickedSources, setPickedSources] = useState(initial.sources);
+	const sources = useMemo(() => pickedSources ?? publishedModels(data), [pickedSources, data]);
 	const [team, setTeam] = useState(initial.team);
 	const [tab, setTab] = useState<Tab>('games');
 
 	useEffect(() => {
 		try {
-			localStorage.setItem(storageKey(data.season), JSON.stringify({ scenario, anchored, sources, teamKey: data.teams[team]?.key }));
+			localStorage.setItem(storageKey(data.season), JSON.stringify({ v: 2, scenario, anchored, sources: pickedSources, teamKey: data.teams[team]?.key }));
 		} catch {
 			// private browsing: nothing is remembered, everything still works
 		}
-	}, [data, scenario, anchored, sources, team]);
+	}, [data, scenario, anchored, pickedSources, team]);
 
 	// The models re-run a beat behind typing and slider drags, so the controls stay smooth
 	const liveScenario = useDeferredValue(scenario);
@@ -189,6 +193,8 @@ function Workspace({ data }: { data: WhatIfData }) {
 
 	const changes = changeCount(scenario);
 	const unchanged = isDefaultScenario(scenario);
+	// The composite is the real one only while it is made of the models the real one uses
+	const realComposite = sources.join() === publishedModels(data).join();
 	const pickTeam = (index: number) => {
 		setTeam(index);
 		setTab('games');
@@ -196,7 +202,7 @@ function Workspace({ data }: { data: WhatIfData }) {
 
 	const summary = [
 		changes ? `${changes} game ${changes === 1 ? 'change' : 'changes'}` : null,
-		settingsAreDefault(scenario) ? null : 'custom settings'
+		settingsAreDefault(scenario) && realComposite ? null : 'custom settings'
 	].filter(Boolean);
 
 	return (
@@ -210,8 +216,16 @@ function Workspace({ data }: { data: WhatIfData }) {
 					</p>
 				</div>
 				<div className="flex w-full lg:w-auto items-center justify-between lg:justify-end gap-3 text-[12px]">
-					<span className={unchanged ? 'text-slate-500' : 'text-violet-300'}>{unchanged ? 'Showing the real season' : summary.join(' · ')}</span>
-					<button type="button" className={`${SMALL_BUTTON} h-8 px-2.5`} disabled={unchanged} onClick={() => setScenario(DEFAULT_SCENARIO)}>
+					<span className={unchanged && realComposite ? 'text-slate-500' : 'text-violet-300'}>{unchanged && realComposite ? 'Showing the real season' : summary.join(' · ')}</span>
+					<button
+						type="button"
+						className={`${SMALL_BUTTON} h-8 px-2.5`}
+						disabled={unchanged && realComposite}
+						onClick={() => {
+							setScenario(DEFAULT_SCENARIO);
+							setPickedSources(null);
+						}}
+					>
 						<RotateCcw className="size-3" /> Start over
 					</button>
 				</div>
@@ -251,7 +265,7 @@ function Workspace({ data }: { data: WhatIfData }) {
 
 				<section className={`${tab === 'games' ? 'hidden' : 'flex'} lg:flex flex-col flex-1 min-w-0 min-h-0`}>
 					<div className={`${tab === 'settings' ? 'flex' : 'hidden'} lg:block flex-col gap-3 min-h-0 overflow-y-auto lg:overflow-visible px-4 lg:px-0 pb-4 lg:pb-3`}>
-						<SettingsPanel data={data} scenario={scenario} update={setScenario} sources={sources} setSources={setSources} />
+						<SettingsPanel data={data} scenario={scenario} update={setScenario} sources={sources} setSources={setPickedSources} />
 						<div className="lg:hidden">
 							<AccuracyCard data={data} accuracy={accuracy} />
 						</div>

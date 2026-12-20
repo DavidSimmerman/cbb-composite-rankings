@@ -46,6 +46,14 @@ export interface PublishedModel {
 	off: (number | null)[];
 	def: (number | null)[];
 	rating: (number | null)[];
+	/** The model's own overall / offense / defense ranks: they order teams its rounded numbers tie */
+	rank?: (number | null)[];
+	offRank?: (number | null)[];
+	defRank?: (number | null)[];
+	/** The z-scores saved with the ratings, which the site's composite averages (a good defense is positive) */
+	z?: (number | null)[];
+	offZ?: (number | null)[];
+	defZ?: (number | null)[];
 }
 
 export interface WhatIfData {
@@ -60,7 +68,7 @@ export interface WhatIfData {
 		kp: PublishedModel | null;
 		em: PublishedModel | null;
 		bt: PublishedModel | null;
-		net: { date: string; rank: (number | null)[] } | null;
+		net: { date: string; rank: (number | null)[]; z?: (number | null)[] } | null;
 	};
 	/** Each model's ratings before the first game (null: none saved) */
 	preseason: Record<EfficiencyModelKey, { date: string; off: (number | null)[]; def: (number | null)[] } | null>;
@@ -165,6 +173,16 @@ export function isDefaultScenario(s: Scenario): boolean {
 
 export const MODEL_KEYS: ModelKey[] = ['kp', 'em', 'bt', 'net'];
 
+/**
+ * The models the real composite is built from: those with ratings published this season. A model
+ * with nothing published (NET before its first release) is left out of the composite by default,
+ * as on the rankings page, though its recreation is still shown.
+ */
+export function publishedModels(data: WhatIfData): ModelKey[] {
+	const keys = MODEL_KEYS.filter(k => data.published[k]);
+	return keys.length ? keys : [...MODEL_KEYS];
+}
+
 /** One model's numbers for every team, in that model's published units */
 export interface ModelTable {
 	/** KenPom AdjEM, EvanMiya rating, T-Rank Barthag; for NET an internal score (only its rank is meaningful) */
@@ -175,6 +193,10 @@ export interface ModelTable {
 	def: Float64Array | null;
 	offRank: Int32Array | null;
 	defRank: Int32Array | null;
+	/** What the composite averages: z-scores of the rating (NET: of the rank), offense and defense, a good defense positive */
+	z: Float64Array;
+	offZ: Float64Array | null;
+	defZ: Float64Array | null;
 }
 
 export interface CompositeTable {
@@ -389,15 +411,26 @@ export function zScores(values: ArrayLike<number>, flip = false): Float64Array {
 /** Which way is "better" for a model's defense number */
 const DEF_LOWER_IS_BETTER: Record<EfficiencyModelKey, boolean> = { kp: true, bt: true, em: false };
 
-function table(key: EfficiencyModelKey, v: { off: Float64Array; def: Float64Array; rating: Float64Array }): ModelTable {
+type Units = { off: Float64Array; def: Float64Array; rating: Float64Array };
+
+function table(key: EfficiencyModelKey, v: Units): ModelTable {
 	return {
 		rating: v.rating,
 		rank: rankOf(v.rating),
 		off: v.off,
 		def: v.def,
 		offRank: rankOf(v.off),
-		defRank: rankOf(v.def, DEF_LOWER_IS_BETTER[key])
+		defRank: rankOf(v.def, DEF_LOWER_IS_BETTER[key]),
+		z: zScores(v.rating),
+		offZ: zScores(v.off),
+		defZ: zScores(v.def, DEF_LOWER_IS_BETTER[key])
 	};
+}
+
+/** NET has no rating of its own: `score` only orders the teams, and its z-score is of the rank. */
+function netTable(score: Float64Array): ModelTable {
+	const rank = rankOf(score);
+	return { rating: score, rank, off: null, def: null, offRank: null, defRank: null, z: zScores(Float64Array.from(rank), true), offZ: null, defZ: null };
 }
 
 const nums = (a: (number | null)[]) => Float64Array.from(a, v => (typeof v === 'number' && Number.isFinite(v) ? v : NaN));
@@ -409,7 +442,9 @@ const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
 
 interface Reference {
 	raw: RawRun;
-	units: Record<EfficiencyModelKey, { off: Float64Array; def: Float64Array; rating: Float64Array }>;
+	units: Record<EfficiencyModelKey, Units>;
+	/** The unchanged season's tables and composites: the same for every scenario, so built once */
+	now: { recreated?: Record<ModelKey, ModelTable>; anchors?: Record<ModelKey, Anchor | null>; composites: Map<string, CompositeTable> };
 }
 
 const referenceCache = new WeakMap<WhatIfData, Reference>();
@@ -420,7 +455,8 @@ function reference(data: WhatIfData): Reference {
 		const raw = runModels(data, DEFAULT_SCENARIO, scenarioGames(data, DEFAULT_SCENARIO));
 		ref = {
 			raw,
-			units: { kp: toModelUnits('kp', raw.eff.kp), em: toModelUnits('em', raw.eff.em), bt: toModelUnits('bt', raw.eff.bt) }
+			units: { kp: toModelUnits('kp', raw.eff.kp), em: toModelUnits('em', raw.eff.em), bt: toModelUnits('bt', raw.eff.bt) },
+			now: { composites: new Map() }
 		};
 		referenceCache.set(data, ref);
 	}
@@ -434,16 +470,13 @@ function composite(data: WhatIfData, models: Record<ModelKey, ModelTable | null>
 	const overall: Float64Array[] = [];
 	const offense: Float64Array[] = [];
 	const defense: Float64Array[] = [];
-	for (const key of sources) {
-		const m = models[key];
+	// in the site's order (computeAverageZScores), so the sums round the same way
+	for (const key of MODEL_KEYS) {
+		const m = sources.includes(key) ? models[key] : null;
 		if (!m) continue;
-		if (key === 'net') {
-			overall.push(zScores(Float64Array.from(m.rank), true));
-			continue;
-		}
-		overall.push(zScores(m.rating));
-		offense.push(zScores(m.off!));
-		defense.push(zScores(m.def!, DEF_LOWER_IS_BETTER[key]));
+		overall.push(m.z);
+		if (m.offZ) offense.push(m.offZ);
+		if (m.defZ) defense.push(m.defZ);
 	}
 	const average = (parts: Float64Array[]) =>
 		Float64Array.from({ length: n }, (_, i) => {
@@ -472,8 +505,9 @@ function composite(data: WhatIfData, models: Record<ModelKey, ModelTable | null>
 		};
 		const o = spread(kp.off);
 		const d = spread(kp.def);
-		per70Off = Float64Array.from(offZ, v => (o.mean + v * o.sd) * 0.7);
-		per70Def = Float64Array.from(defZ, v => (d.mean - v * d.sd) * 0.7);
+		const round2 = (v: number) => Math.round(v * 100) / 100;
+		per70Off = Float64Array.from(offZ, v => round2((o.mean + v * o.sd) * 0.7));
+		per70Def = Float64Array.from(defZ, v => round2((d.mean - v * d.sd) * 0.7));
 	}
 
 	const scale = data.ratingScale;
@@ -522,69 +556,201 @@ export function computeWhatIf(data: WhatIfData, scenario: Scenario, options: Wha
 	return assemble(data, reference(data), scenarioRun(data, scenario).raw, options);
 }
 
+// ── Starting from the published numbers ──
+
+/** A model's own ranks, when every team has one. Two teams can share one (T-Rank does that for equal numbers). */
+function ownRanks(ranks: (number | null)[] | undefined, n: number): Int32Array | null {
+	if (!ranks || ranks.length !== n) return null;
+	for (const r of ranks) if (typeof r !== 'number' || !Number.isInteger(r) || r < 1 || r > n) return null;
+	return Int32Array.from(ranks as number[]);
+}
+
+/**
+ * Published numbers are rounded, so teams tie that the model itself ranks apart (EvanMiya, to a
+ * tenth, ties a third of them). Each tied team gets a hidden share of the rounding step, in the
+ * model's own order, to add before ranking: with nothing changed the order is the model's, and a
+ * team passes one it was tied with by gaining more than that share, not on any change at all.
+ */
+function tieOffsets(values: Float64Array, ranks: (number | null)[] | undefined, lowerIsBetter = false): Float64Array {
+	const out = new Float64Array(values.length);
+	if (!ranks) return out;
+	const groups = new Map<number, number[]>();
+	values.forEach((v, i) => {
+		if (!Number.isFinite(v) || typeof ranks[i] !== 'number') return;
+		const g = groups.get(v);
+		if (g) g.push(i);
+		else groups.set(v, [i]);
+	});
+	// the rounding step: the smallest gap between two different numbers
+	const distinct = [...groups.keys()].sort((a, b) => a - b);
+	let step = Infinity;
+	for (let i = 1; i < distinct.length; i++) step = Math.min(step, distinct[i] - distinct[i - 1]);
+	if (!Number.isFinite(step)) return out;
+	for (const g of groups.values()) {
+		if (g.length < 2) continue;
+		g.sort((a, b) => (ranks[a] as number) - (ranks[b] as number));
+		for (let from = 0; from < g.length; ) {
+			// teams the model gives the same rank share a place
+			let to = from;
+			while (to + 1 < g.length && ranks[g[to + 1]] === ranks[g[from]]) to++;
+			const share = step * (0.5 - ((from + to) / 2 + 0.5) / g.length) * (lowerIsBetter ? -1 : 1);
+			for (let j = from; j <= to; j++) out[g[j]] = share;
+			from = to + 1;
+		}
+	}
+	return out;
+}
+
+const plus = (a: Float64Array, b: Float64Array) => Float64Array.from(a, (v, i) => v + b[i]);
+
+/** A published model as the rankings page shows it, and what is needed to move it. */
+interface Anchor {
+	now: ModelTable;
+	/** z-scores worked out here from `now`'s numbers. The saved ones in `now` can differ a little
+	 *  (KenPom's come from unrounded ratings), so a scenario moves the saved one by the change in these */
+	ownZ: { rating: Float64Array; off: Float64Array | null; def: Float64Array | null };
+	/** tieOffsets for the rating, offense and defense */
+	ties: { rating: Float64Array; off: Float64Array | null; def: Float64Array | null };
+}
+
+/** The saved z-score where there is one, else the one worked out here. */
+const savedZ = (saved: (number | null)[] | undefined, own: Float64Array) =>
+	saved ? Float64Array.from(own, (v, i) => (typeof saved[i] === 'number' && Number.isFinite(saved[i]) ? (saved[i] as number) : v)) : own;
+
+function anchorModel(key: EfficiencyModelKey, pub: PublishedModel, refUnits: Units): Anchor {
+	const n = refUnits.rating.length;
+	const pubOff = nums(pub.off);
+	const pubDef = nums(pub.def);
+	const pubRating = nums(pub.rating);
+	// A team the model hasn't published falls back to the recreation
+	const now: Units = { off: new Float64Array(n), def: new Float64Array(n), rating: new Float64Array(n) };
+	for (let i = 0; i < n; i++) {
+		const has = Number.isFinite(pubOff[i]) && Number.isFinite(pubDef[i]) && Number.isFinite(pubRating[i]);
+		now.off[i] = has ? pubOff[i] : refUnits.off[i];
+		now.def[i] = has ? pubDef[i] : refUnits.def[i];
+		now.rating[i] = has ? pubRating[i] : refUnits.rating[i];
+	}
+	const lowDef = DEF_LOWER_IS_BETTER[key];
+	const ties = { rating: tieOffsets(now.rating, pub.rank), off: tieOffsets(now.off, pub.offRank), def: tieOffsets(now.def, pub.defRank, lowDef) };
+	const ownZ = { rating: zScores(now.rating), off: zScores(now.off), def: zScores(now.def, lowDef) };
+	return {
+		now: {
+			...now,
+			rank: ownRanks(pub.rank, n) ?? rankOf(plus(now.rating, ties.rating)),
+			offRank: ownRanks(pub.offRank, n) ?? rankOf(plus(now.off, ties.off)),
+			defRank: ownRanks(pub.defRank, n) ?? rankOf(plus(now.def, ties.def), lowDef),
+			z: savedZ(pub.z, ownZ.rating),
+			offZ: savedZ(pub.offZ, ownZ.off),
+			defZ: savedZ(pub.defZ, ownZ.def)
+		},
+		ownZ,
+		ties
+	};
+}
+
+/** NET publishes only a rank: each team starts at the recreation's score for its real rank. */
+function anchorNet(pub: NonNullable<WhatIfData['published']['net']>, refScore: Float64Array): Anchor {
+	const n = refScore.length;
+	const sorted = Float64Array.from(refScore).sort().reverse();
+	const score = Float64Array.from({ length: n }, (_, i) => {
+		const r = pub.rank[i];
+		return typeof r === 'number' && r >= 1 && r <= n ? sorted[r - 1] : refScore[i];
+	});
+	const rank = ownRanks(pub.rank, n) ?? rankOf(score);
+	const ownZ = zScores(Float64Array.from(rank), true);
+	return {
+		now: { rating: score, rank, off: null, def: null, offRank: null, defRank: null, z: savedZ(pub.z, ownZ), offZ: null, defZ: null },
+		ownZ: { rating: ownZ, off: null, def: null },
+		ties: { rating: new Float64Array(n), off: null, def: null }
+	};
+}
+
+function anchors(data: WhatIfData, ref: Reference): Record<ModelKey, Anchor | null> {
+	const pub = data.published;
+	return (ref.now.anchors ??= {
+		kp: pub.kp ? anchorModel('kp', pub.kp, ref.units.kp) : null,
+		em: pub.em ? anchorModel('em', pub.em, ref.units.em) : null,
+		bt: pub.bt ? anchorModel('bt', pub.bt, ref.units.bt) : null,
+		net: pub.net ? anchorNet(pub.net, ref.raw.net) : null
+	});
+}
+
+const recreated = (ref: Reference): Record<ModelKey, ModelTable> =>
+	(ref.now.recreated ??= { kp: table('kp', ref.units.kp), em: table('em', ref.units.em), bt: table('bt', ref.units.bt), net: netTable(ref.raw.net) });
+
 /** Turns a run of the models into the page's numbers: published units, anchoring, ranks, composite. */
 function assemble(data: WhatIfData, ref: Reference, raw: RawRun, options: WhatIfOptions): WhatIfResult {
 	const unchanged = raw === ref.raw;
-	const n = data.teams.length;
+	const anchor = options.anchored ? anchors(data, ref) : null;
+	// A saved z-score moves by the change in the one worked out here
+	const moved = (a: Float64Array, own: Float64Array, next: Float64Array) => Float64Array.from(a, (z, i) => z + next[i] - own[i]);
 
 	const models = {} as WhatIfResult['models'];
 
 	for (const key of ['kp', 'em', 'bt'] as const) {
 		const refUnits = ref.units[key];
-		const scnUnits = unchanged ? refUnits : toModelUnits(key, raw.eff[key]);
-		const pub = data.published[key];
-		if (!options.anchored || !pub) {
-			models[key] = { now: table(key, refUnits), whatIf: table(key, scnUnits), anchored: false };
+		const a = anchor?.[key];
+		if (!a) {
+			const now = recreated(ref)[key];
+			models[key] = { now, whatIf: unchanged ? now : table(key, toModelUnits(key, raw.eff[key])), anchored: false };
 			continue;
 		}
-		// Published number + the change the recreation predicts. A team the model hasn't published
-		// falls back to the recreation.
-		const pubOff = nums(pub.off);
-		const pubDef = nums(pub.def);
-		const pubRating = nums(pub.rating);
-		const now = { off: new Float64Array(n), def: new Float64Array(n), rating: new Float64Array(n) };
-		const next = { off: new Float64Array(n), def: new Float64Array(n), rating: new Float64Array(n) };
+		if (unchanged) {
+			models[key] = { now: a.now, whatIf: a.now, anchored: true };
+			continue;
+		}
+		// Published number + the change the recreation predicts
+		const scnUnits = toModelUnits(key, raw.eff[key]);
+		const now = a.now;
+		const n = now.rating.length;
+		const next: Units = { off: new Float64Array(n), def: new Float64Array(n), rating: new Float64Array(n) };
 		for (let i = 0; i < n; i++) {
-			const has = Number.isFinite(pubOff[i]) && Number.isFinite(pubDef[i]) && Number.isFinite(pubRating[i]);
-			now.off[i] = has ? pubOff[i] : refUnits.off[i];
-			now.def[i] = has ? pubDef[i] : refUnits.def[i];
-			now.rating[i] = has ? pubRating[i] : refUnits.rating[i];
-			next.off[i] = now.off[i] + (scnUnits.off[i] - refUnits.off[i]);
-			next.def[i] = now.def[i] + (scnUnits.def[i] - refUnits.def[i]);
+			next.off[i] = now.off![i] + (scnUnits.off[i] - refUnits.off[i]);
+			next.def[i] = now.def![i] + (scnUnits.def[i] - refUnits.def[i]);
 			if (key === 'bt') {
 				// Barthag is a 0-1 win probability: move it on the log-odds scale so it stays in range
 				const clamp = (p: number) => Math.min(0.99999, Math.max(0.00001, p));
 				next.rating[i] = sigmoid(logit(clamp(now.rating[i])) + logit(clamp(scnUnits.rating[i])) - logit(clamp(refUnits.rating[i])));
 			} else next.rating[i] = now.rating[i] + (scnUnits.rating[i] - refUnits.rating[i]);
 		}
-		models[key] = { now: table(key, now), whatIf: table(key, next), anchored: true };
+		const lowDef = DEF_LOWER_IS_BETTER[key];
+		models[key] = {
+			now,
+			whatIf: {
+				...next,
+				rank: rankOf(plus(next.rating, a.ties.rating)),
+				offRank: rankOf(plus(next.off, a.ties.off!)),
+				defRank: rankOf(plus(next.def, a.ties.def!), lowDef),
+				z: moved(now.z, a.ownZ.rating, zScores(next.rating)),
+				offZ: moved(now.offZ!, a.ownZ.off!, zScores(next.off)),
+				defZ: moved(now.defZ!, a.ownZ.def!, zScores(next.def, lowDef))
+			},
+			anchored: true
+		};
 	}
 
-	// NET publishes only a rank. Anchored: each team starts at the recreation's score for its real
-	// rank, then moves by the change in its recreated score.
+	// NET, anchored: each team moves from its real rank's score by the change in its recreated score
 	{
-		const refScore = ref.raw.net;
-		const scnScore = raw.net;
-		const pub = data.published.net;
-		const netTable = (score: Float64Array): ModelTable => ({ rating: score, rank: rankOf(score), off: null, def: null, offRank: null, defRank: null });
-		if (!options.anchored || !pub) models.net = { now: netTable(refScore), whatIf: netTable(scnScore), anchored: false };
+		const a = anchor?.net;
+		if (!a) {
+			const now = recreated(ref).net;
+			models.net = { now, whatIf: unchanged ? now : netTable(raw.net), anchored: false };
+		} else if (unchanged) models.net = { now: a.now, whatIf: a.now, anchored: true };
 		else {
-			const sorted = Float64Array.from(refScore).sort().reverse();
-			const now = Float64Array.from({ length: n }, (_, i) => {
-				const r = pub.rank[i];
-				return typeof r === 'number' && r >= 1 && r <= n ? sorted[r - 1] : refScore[i];
-			});
-			const next = Float64Array.from(now, (v, i) => v + (scnScore[i] - refScore[i]));
-			models.net = { now: netTable(now), whatIf: netTable(next), anchored: true };
+			const next = netTable(Float64Array.from(a.now.rating, (v, i) => v + (raw.net[i] - ref.raw.net[i])));
+			models.net = { now: a.now, whatIf: { ...next, z: moved(a.now.z, a.ownZ.rating, next.z) }, anchored: true };
 		}
 	}
 
 	const pick = (side: 'now' | 'whatIf') =>
 		Object.fromEntries(MODEL_KEYS.map(k => [k, models[k]?.[side] ?? null])) as Record<ModelKey, ModelTable | null>;
 	const sources = options.sources.filter(k => models[k]);
+	const nowKey = `${options.anchored}|${MODEL_KEYS.filter(k => sources.includes(k)).join()}`;
+	let now = ref.now.composites.get(nowKey);
+	if (!now) ref.now.composites.set(nowKey, (now = composite(data, pick('now'), sources)));
 	return {
 		models,
-		composite: { now: composite(data, pick('now'), sources), whatIf: composite(data, pick('whatIf'), sources), sources },
+		composite: { now, whatIf: unchanged ? now : composite(data, pick('whatIf'), sources), sources },
 		gamesUsed: raw.gamesUsed
 	};
 }

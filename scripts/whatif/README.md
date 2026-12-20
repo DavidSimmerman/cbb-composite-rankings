@@ -15,6 +15,21 @@ the real model published. The scripts here did the tuning and can redo it.
 The composite is rebuilt in the browser from the four results the same way the scrapers build it
 (`computeAverageZScores` in `lib/shared.ts`).
 
+What makes "equals the real rankings exactly" true (checked against the live site, every team and
+every column):
+
+- **The composite's models.** By default it averages the models that have published this season,
+  as the rankings page does. NET before its first release is shown as a copy but left out.
+- **Ranks.** Each model's own rank is used, not a re-sort of its rating. Published ratings are
+  rounded (EvanMiya to a tenth, which ties a third of the teams), and the model's rank is the only
+  thing that orders tied teams.
+- **z-scores.** The composite averages the z-scores saved with each model's ratings. KenPom's are
+  worked out from unrounded ratings, so they cannot be re-derived from what is published. A
+  scenario moves each saved z-score by the change in the z-score worked out in the browser.
+- **Tied teams after a change.** Each tied team gets a hidden share of the rounding step, in the
+  model's own order (`tieOffsets`). A team passes one it was tied with by gaining more than that
+  share. Without it, a 3-point change to one game reordered 141 teams in EvanMiya; with it, none.
+
 ## Game impact
 
 Each game row shows how much that game raised or lowered the team's rating: the rating in the current
