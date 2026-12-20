@@ -2,6 +2,7 @@ import { BrowserContext } from 'playwright';
 import { waitForSelectorRetries, calculateZScores, validateRankings } from './utils';
 import { PostgresService } from '../database';
 import { getCurrentSeason, getSeasonForDate } from '../season';
+import { netTeamKey } from './net-teams';
 
 const db = PostgresService.getInstance();
 
@@ -89,6 +90,31 @@ export async function updateNet(browser: BrowserContext) {
 	console.log(`RANKINGS FETCH: NET rankings successfully updated.`);
 }
 
+const NET_COLUMNS = ['rank', 'school', 'record', 'conf', 'road', 'neutral', 'home', 'non_div_i', 'prev', 'quad_1', 'quad_2', 'quad_3', 'quad_4'];
+
+/** Rows of the NCAA's NET table (header texts + cell texts) as net_rankings rows. */
+export function parseNetTable(headers: string[], rows: string[][]): Record<string, string | number>[] {
+	const columns = headers.map(h => h.trim().toLowerCase().replaceAll(' ', '_').replaceAll('-', '_'));
+	const missing = NET_COLUMNS.filter(c => !columns.includes(c));
+	if (missing.length) throw new Error(`NET columns not found: ${missing.join(', ')} (page has: ${columns.join(', ') || 'none'})`);
+
+	const teams = rows
+		.filter(cells => cells.length >= columns.length)
+		.map(cells => {
+			const team: Record<string, string | number> = {};
+			columns.forEach((column, i) => {
+				if (!NET_COLUMNS.includes(column)) return;
+				team[column] = column === 'rank' || column === 'prev' ? parseInt(cells[i]) : cells[i];
+			});
+			for (const q of [1, 2, 3, 4]) team[`q${q}_wins`] = parseInt(String(team[`quad_${q}`]).split('-')[0]);
+			team.team_key = netTeamKey(String(team.school));
+			return team;
+		});
+	// Saving nothing would look like a successful update
+	if (!teams.length) throw new Error(`NET table has no usable rows (${rows.length} rows, ${columns.length} columns)`);
+	return teams;
+}
+
 export async function fetchNetRankings(browser: BrowserContext) {
 	const startTime = new Date().getTime();
 
@@ -106,111 +132,18 @@ export async function fetchNetRankings(browser: BrowserContext) {
 		throw new Error(`NET is still showing last season (through games ${throughText}); first release is usually early December`);
 	}
 
-	let teams = await page.evaluate(() => {
-		const TEAM_KEY_MAP: Record<string, string> = {
-			uconn: 'connecticut',
-			st_johns_ny: 'st_johns',
-			saint_marys_ca: 'saint_marys',
-			southern_california: 'usc',
-			south_fla: 'south_florida',
-			sfa: 'stephen_f_austin',
-			ole_miss: 'mississippi',
-			fla_atlantic: 'florida_atlantic',
-			uni: 'northern_iowa',
-			sam_houston: 'sam_houston_st',
-			uncw: 'unc_wilmington',
-			st_thomas_mn: 'st_thomas',
-			california_baptist: 'cal_baptist',
-			seattle_u: 'seattle',
-			etsu: 'east_tennessee_st',
-			middle_tenn: 'middle_tennessee',
-			uic: 'illinois_chicago',
-			southern_ill: 'southern_illinois',
-			col_of_charleston: 'charleston',
-			lmu_ca: 'loyola_marymount',
-			amcorpus_christi: 'texas_am_corpus_chris',
-			western_ky: 'western_kentucky',
-			northern_colo: 'northern_colorado',
-			northern_ky: 'northern_kentucky',
-			eastern_mich: 'eastern_michigan',
-			utrgv: 'ut_rio_grande_valley',
-			ut_martin: 'tennessee_martin',
-			queens_nc: 'queens',
-			central_ark: 'central_arkansas',
-			app_state: 'appalachian_st',
-			lamar_university: 'lamar',
-			charleston_so: 'charleston_southern',
-			ga_southern: 'georgia_southern',
-			fgcu: 'florida_gulf_coast',
-			southeast_mo_st: 'southeast_missouri',
-			bethunecookman: 'bethune_cookman',
-			eastern_wash: 'eastern_washington',
-			western_mich: 'western_michigan',
-			uiw: 'incarnate_word',
-			nc_at: 'north_carolina_at',
-			eastern_ky: 'eastern_kentucky',
-			omaha: 'nebraska_omaha',
-			grambling: 'grambling_st',
-			central_conn_st: 'central_connecticut',
-			western_caro: 'western_carolina',
-			southeastern_la: 'southeastern_louisiana',
-			southern_u: 'southern',
-			boston_u: 'boston_university',
-			csu_bakersfield: 'cal_st_bakersfield',
-			arkpine_bluff: 'arkansas_pine_bluff',
-			eastern_ill: 'eastern_illinois',
-			northern_ariz: 'northern_arizona',
-			west_ga: 'west_georgia',
-			prairie_view: 'prairie_view_am',
-			ualbany: 'albany',
-			niu: 'northern_illinois',
-			umes: 'maryland_eastern_shore',
-			army_west_point: 'army',
-			fdu: 'fairleigh_dickinson',
-			southern_ind: 'southern_indiana',
-			central_mich: 'central_michigan',
-			north_ala: 'north_alabama',
-			loyola_maryland: 'loyola_md',
-			nc_central: 'north_carolina_central',
-			alcorn: 'alcorn_st',
-			western_ill: 'western_illinois',
-			ulm: 'louisiana_monroe',
-			gardnerwebb: 'gardner_webb',
-			mississippi_val: 'mississippi_valley_st'
-		};
+	// Header and cell text only; the rows are built below. The header cells used to wrap their text
+	// in a <div> and the old selector asked for it ("th div"); NCAA now puts the text straight in the
+	// <th>, which left every column unnamed and no NET saved. The page also clones the header into a
+	// second, hidden <thead> for its sticky header, so only the first one is read.
+	const table = await page.evaluate(() => ({
+		headers: Array.from(document.querySelector('table thead')?.querySelectorAll('th') ?? []).map(th => th.textContent?.trim() ?? ''),
+		rows: Array.from(document.querySelectorAll('table tbody tr')).map(tr =>
+			Array.from(tr.querySelectorAll('td')).map(td => td.textContent?.trim() ?? '')
+		)
+	}));
 
-		const columns = Array.from(document.querySelectorAll('thead.tableFloatingHeaderOriginal th div')).map(e =>
-			e.textContent?.trim().toLowerCase().replaceAll(' ', '_').replaceAll('-', '_')
-		);
-
-		return Array.from(document.querySelectorAll('tbody tr')).map(tr => {
-			const teamInfo: Record<string, string | number> = {};
-
-			tr.querySelectorAll('td').forEach((td, i) => {
-				const tdContent = td.textContent?.trim() ?? '';
-				const header = columns[i];
-
-				if (header === 'rank' || header === 'prev') {
-					teamInfo[header] = parseInt(tdContent);
-				} else {
-					teamInfo[header] = tdContent;
-				}
-			});
-
-			teamInfo.q1_wins = parseInt((teamInfo.quad_1 as string).split('-')[0]);
-			teamInfo.q2_wins = parseInt((teamInfo.quad_2 as string).split('-')[0]);
-			teamInfo.q3_wins = parseInt((teamInfo.quad_3 as string).split('-')[0]);
-			teamInfo.q4_wins = parseInt((teamInfo.quad_4 as string).split('-')[0]);
-
-			const teamKey = (teamInfo.school as string)
-				.toLowerCase()
-				.replaceAll(' ', '_')
-				.replaceAll(/[^a-z_]/g, '');
-			teamInfo['team_key'] = TEAM_KEY_MAP[teamKey] ?? teamKey;
-
-			return teamInfo;
-		});
-	});
+	let teams = parseNetTable(table.headers, table.rows);
 
 	await page.close();
 
