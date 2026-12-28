@@ -13,7 +13,7 @@ export default function TeamList({ data }: { data: TeamListPayload }) {
 	const [order, setOrder] = useState<'rank' | 'split'>('rank');
 	const width = (t: { range: [number, number] }) => t.range[1] - t.range[0];
 	const rows = order === 'rank' ? data.now : [...data.now].sort((a, b) => width(b) - width(a));
-	const cols = 'grid items-center gap-x-3 px-2 lg:gap-x-5 grid-cols-[26px_minmax(0,1fr)_minmax(0,1.2fr)_46px] lg:grid-cols-[40px_220px_minmax(0,1fr)_170px_90px_16px]';
+	const cols = 'grid items-center gap-x-2.5 px-2 lg:gap-x-5 grid-cols-[22px_minmax(0,1.5fr)_minmax(0,1fr)_42px] lg:grid-cols-[40px_220px_minmax(0,1fr)_170px_90px_16px]';
 	return (
 		<div className="space-y-4">
 			<div className="flex flex-wrap items-center gap-2">
@@ -43,7 +43,7 @@ export default function TeamList({ data }: { data: TeamListPayload }) {
 						<span className="font-semibold text-white">{t.rank ?? <span className="font-normal text-slate-500">NR</span>}</span>
 						<span className="flex min-w-0 items-center gap-2">
 							<TeamLogo teamKey={t.team} size={50} className="size-6 shrink-0 object-contain" />
-							<span className="truncate text-slate-100">{t.name}</span>
+							<span className="min-w-0 leading-tight text-slate-100 lg:truncate">{t.name}</span>
 						</span>
 						<VoteStrip counts={t.spots} mark={t.rank} />
 						<span className="hidden lg:block text-[12.5px] text-slate-400">{t.range[0] === t.range[1] ? spotName(t.range[0]) : `${spotName(t.range[0])} to ${spotName(t.range[1]).toLowerCase()}`}</span>
