@@ -664,7 +664,7 @@ export async function getGamePageData(gameId: string): Promise<GamePageData> {
 		date,
 		dateLabel: fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
 		timeLabel:
-			phase === 'pre'
+			phase === 'pre' && !game.time_tbd
 				? game.start
 					? `${new Date(game.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET`
 					: game.clock || null

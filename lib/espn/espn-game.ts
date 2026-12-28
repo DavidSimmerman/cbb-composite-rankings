@@ -78,6 +78,8 @@ export interface Game {
 	neutral_site?: boolean;
 	/** ISO start time, from a fresh ESPN fetch only */
 	start?: string;
+	/** No tip-off time announced: ESPN then gives midnight Eastern as the start */
+	time_tbd?: boolean;
 }
 
 export type PartialGame = Omit<Game, 'teams'> & { teams: Record<string, Omit<GameTeam, 'profile' | 'metadata'>> };
@@ -252,6 +254,7 @@ function fetchFromEspn(gameId: string): Promise<PartialGame> {
 
 			const rawDate = new Date(competition.date);
 			game.start = rawDate.toISOString();
+			game.time_tbd = /tbd/i.test(competition.status.type?.shortDetail ?? '');
 			game.neutral_site = !!competition.neutralSite;
 			const venue = data.gameInfo?.venue;
 			if (venue?.fullName) {

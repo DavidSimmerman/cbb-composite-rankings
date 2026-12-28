@@ -16,7 +16,7 @@ const load = async (path: string) => (await jiti.import(`${root}${path}`)) as Re
 const { RankingsProvider } = await load('app/context/RankingsContext.tsx');
 const { TeamProfileProvider } = await load('app/context/TeamProfileContext.tsx');
 const { default: TeamSchedule } = await load('app/[teamKey]/components/TeamSchedule.tsx');
-const { tipTime } = (await load('app/[teamKey]/components/schedule.ts')) as unknown as {
+const { tipTime } = (await load('lib/games/tip-time.ts')) as unknown as {
 	tipTime: (date: string, time: string | undefined, local: boolean) => string;
 };
 const { default: OverviewTab } = await load('app/[teamKey]/components/OverviewTab.tsx');
@@ -85,6 +85,7 @@ const LOCAL: [string, string, string, string][] = [
 	['America/New_York', '2027-01-09', '7:00 PM', '7:00 PM ET'],
 	['America/New_York', '2027-03-20', '7:00 PM', '7:00 PM ET'],
 	['America/Chicago', '2027-01-09', '7:00 PM EST', '6:00 PM CT'],
+	['America/Chicago', '2027-03-20', '7:00 PM ET', '6:00 PM CT'],
 	['America/Los_Angeles', '2027-03-20', '7:00 PM EDT', '4:00 PM PT'],
 	['America/Los_Angeles', '2027-01-09', '12:00 PM', '9:00 AM PT'],
 	// Arizona and Hawaii don't change their clocks
@@ -94,6 +95,8 @@ const LOCAL: [string, string, string, string][] = [
 	['Europe/London', '2027-01-09', '7:00 PM', '12:00 AM GMT (Sun)'],
 	['Europe/Berlin', '2027-01-09', '1:00 PM', '7:00 PM GMT+1'],
 	['America/Chicago', '2027-01-09', 'TBD', 'TBD'],
+	['America/Chicago', '2027-01-09', 'Final/OT', 'Final/OT'],
+	['America/Chicago', '2027-01-09', '2nd · 3:12', '2nd · 3:12'],
 	['America/Chicago', '2027-01-09', 'Postponed', 'Postponed']
 ];
 for (const [zone, date, listed, expected] of LOCAL) {

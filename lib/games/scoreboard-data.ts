@@ -34,7 +34,7 @@ export interface ScoreboardCard {
 	id: string;
 	state: GameState;
 	start: string;
-	/** "7:00 PM ET", "2nd · 3:12", "Half", "Final/OT" */
+	/** "7:00 PM ET" (cards turn it into the visitor's zone), "2nd · 3:12", "Half", "Final/OT" */
 	status: string;
 	period: number;
 	clock: string;

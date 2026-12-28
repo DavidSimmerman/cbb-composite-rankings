@@ -2,6 +2,7 @@
 
 import { formatLine } from '@/lib/games/line-utils';
 import type { GamePageData, Side } from '@/lib/games/game-page';
+import { useTipTime } from '@/lib/games/tip-time';
 import { MapPin, Tv } from 'lucide-react';
 import Link from 'next/link';
 import { LogoBox } from './ui';
@@ -63,6 +64,7 @@ export default function GameHeader({ data }: { data: GamePageData }) {
 			: null;
 	const line = formatLine(data.line?.homeSpread, data.home.abbr, data.away.abbr);
 	const ou = data.line?.overUnder;
+	const tip = useTipTime(data.date, data.timeLabel ?? 'TBD');
 	const periods =
 		data.away.periods && data.home.periods && data.away.periods.length === data.home.periods.length ? data.away.periods.map((a, i) => [a, data.home.periods![i]]) : null;
 	const periodName = (i: number) => (i === 0 ? '1st' : i === 1 ? '2nd' : i === 2 ? 'OT' : `${i - 1}OT`);
@@ -101,7 +103,7 @@ export default function GameHeader({ data }: { data: GamePageData }) {
 					) : (
 						<>
 							<div className="text-[11px] uppercase tracking-wider text-slate-500">{data.dateLabel}</div>
-							<div className="text-[22px] md:text-[30px] font-semibold text-white leading-tight">{data.timeLabel ?? 'TBD'}</div>
+							<div className="text-[22px] md:text-[30px] font-semibold text-white leading-tight">{tip}</div>
 							{data.broadcast && (
 								<div className="flex items-center justify-center gap-1 text-[11.5px] text-slate-400 mt-1">
 									<Tv className="size-3" />

@@ -4,6 +4,7 @@ import PredBar from '@/components/PredBar';
 import TeamLogo from '@/components/TeamLogo';
 import { formatLine, pctLabel } from '@/lib/games/line-utils';
 import type { CardTeam, ScoreboardCard } from '@/lib/games/scoreboard-data';
+import { useTipTime } from '@/lib/games/tip-time';
 import { Eye, Tv } from 'lucide-react';
 import Link from 'next/link';
 
@@ -95,6 +96,8 @@ export default function GameCard({
 	loadingPrediction: boolean;
 }) {
 	const started = game.state !== 'pre';
+	const easternDate = new Date(game.start).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+	const status = useTipTime(easternDate, game.status);
 	const leader =
 		!started || game.home.score == null || game.away.score == null || game.home.score === game.away.score
 			? null
@@ -119,7 +122,7 @@ export default function GameCard({
 							{game.status}
 						</span>
 					) : (
-						<span className="text-slate-400 font-medium whitespace-nowrap">{game.status}</span>
+						<span className="text-slate-400 font-medium whitespace-nowrap">{status}</span>
 					)}
 					{game.broadcast && (
 						<span className="flex items-center gap-1 text-slate-500 truncate">

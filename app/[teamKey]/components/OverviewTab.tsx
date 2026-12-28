@@ -3,6 +3,7 @@
 import { useTeamProfile } from '@/app/context/TeamProfileContext';
 import PredBar from '@/components/PredBar';
 import TeamLogo from '@/components/TeamLogo';
+import { useTipTime } from '@/lib/games/tip-time';
 import type { StatSide } from '@/lib/grades';
 import type { ParsedEspnGame } from '@/lib/espn/schedule';
 import { matchupTones } from '@/lib/team-colors';
@@ -10,7 +11,7 @@ import { TrendingDown, TrendingUp } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { locLabel, useTipTime } from './schedule';
+import { locLabel } from './schedule';
 import { CARD, CardTitle, RankChip, Seg, tier, tierText } from './ui';
 import { useTeamView } from './useTeamView';
 import { useWinChances } from './useWinChances';

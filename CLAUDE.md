@@ -173,6 +173,7 @@ ml/
 - TeamCharts (team page) and SimilarGames use this pattern
 - Radix UI (shadcn) also has ID mismatches - `suppressHydrationWarning` on DropdownMenuTrigger
 - For date-dependent renders, use `suppressHydrationWarning` on the element
+- Tip-off times: always `useTipTime` (`lib/games/tip-time.ts`). The server sends Eastern, the browser switches to the visitor's zone with a label; dates stay on the Eastern game day. Check: `node scripts/check-tip-times.mts`
 
 ## Season History (TeamHistory.tsx)
 - Bar chart (plain divs, no Recharts) showing stats across past seasons with horizontal scroll

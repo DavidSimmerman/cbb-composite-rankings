@@ -10,6 +10,7 @@ import {
 	DropdownMenuContent,
 	DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
+import { useTipTime } from '@/lib/games/tip-time';
 import type { ParsedEspnGame } from '@/lib/espn/schedule';
 import { ChevronDown } from 'lucide-react';
 import Link from 'next/link';
@@ -24,8 +25,7 @@ import {
 	type RatingSource,
 	type RatingType,
 	ratingCell,
-	shortDate,
-	useTipTime
+	shortDate
 } from './schedule';
 import { CARD, CardTitle, RankChip, Seg, TIER_LEGEND, tierChip } from './ui';
 import { useWinChances } from './useWinChances';
