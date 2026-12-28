@@ -21,6 +21,14 @@ export async function register() {
 			updateApPollRankings();
 		});
 
+		// Every voter's ballot (AP poll page). The first start loads the past seasons; after that, new
+		// polls come out Monday around noon Eastern and the ballots follow during the day.
+		const { syncApBallots } = await import('./lib/ap/sync');
+		const syncBallots = () => syncApBallots().catch(e => console.error('[ap ballots] failed:', e));
+		setTimeout(syncBallots, 20_000);
+		cron.schedule('15 * * * 1', syncBallots);
+		cron.schedule('15 7 * * 0,2-6', syncBallots);
+
 		const { updateEspnStats } = await import('./lib/espn/espn-stats');
 
 		cron.schedule('0 6 * * *', () => {

@@ -18,13 +18,14 @@ app/
     page.tsx                  # Server component, fetches profile data
     components/
       TeamHero.tsx            # Logo, name, AP rank, season picker, record bar (record, conf, Q1-4), Composite/Off/Def tiles
-      TeamTabs.tsx            # Overview / Stats / Schedule / History / March tabs (?tab=), underline in teamTone
+      TeamTabs.tsx            # Overview / Stats / Schedule / History / AP Votes / March tabs (?tab=), underline in teamTone
       OverviewTab.tsx         # Next game + model win chance, style gauges, strengths/weaknesses, results, rating chart
       StatsTab.tsx            # Report card of 8 letter grades + 8 graded sections (data: profile.stat_sections)
       TeamCharts.tsx          # Rating trend line charts (Recharts, dynamic import ssr:false from OverviewTab)
       TeamSchedule.tsx        # Schedule: opponent ratings / game delta per model, quad, result, win chance
       schedule.ts             # Quadrant rules, rating/game-delta cell values, time formatting
       TeamHistory.tsx         # Season history bars (plain divs)
+      ApTab.tsx               # AP Votes tab (?tab=ap): votes by spot, biggest fans and haters; fetched from /api/ap-poll/team when opened
       MarchProfile.tsx        # March tab: shared MarchCards restyled; locked before Feb 1, hidden for past seasons
       useTeamView.ts          # Header data for the latest season (live rankings) or a past one (final snapshot)
       useWinChances.ts        # Upcoming-game win chances from /api/games/predict
@@ -71,6 +72,14 @@ app/
       SettingsPanel.tsx       # Date range, venue, conference, preseason and recency weighting, composite models
       ResultsTable.tsx        # All teams: adjusted rank, places moved and rating per model
       AccuracyCard.tsx        # How far each recreated model is from the real one
+  ap-poll/
+    layout.tsx                # Header + Voters / Teams / Conferences links
+    page.tsx                  # Voters: every AP voter's accuracy score, this season and all time
+    voters/[voter]/page.tsx   # Voter profile: scores, ballot against the others, teams and conferences they lean toward
+    teams/page.tsx            # Where voters have each team in the latest poll
+    recount/page.tsx          # The poll counted again without outlier votes, low-accuracy voters, or votes picked by hand
+    conferences/page.tsx      # Voters who rank a conference higher or lower across the board
+    components/               # Client component per page. strips.tsx: the dot / logo / vote strips; recount.ts: the counting; TeamVotes.tsx: the AP Votes tab of team pages
   march/
     page.tsx                  # March Madness analysis tool (server component)
     components/
@@ -80,6 +89,7 @@ app/
     factors/
       page.tsx                # Dedicated style factors route (/march/factors)
   api/
+    ap-poll/team/route.ts     # One team's AP votes for a season, with its fans and haters
     whatif/route.ts           # One season's games, games to come + published and preseason ratings for the Custom Adjustments page
     games/predict/route.ts    # Proxies to FastAPI ML server (general game predictions)
     games/similar/route.ts    # Similar opponent finder (returns categorized game lists)
@@ -105,6 +115,13 @@ lib/
     whatif.ts                 # Scenario (edits, dates, weighting) -> every model + composite, now and adjusted. Client-safe
     data.ts                   # Server: builds the /api/whatif payload
     sync.ts                   # Fills missing games and neutral-site flags in espn_games, and the games to come in upcoming_games, from ESPN (startup + daily)
+  ap/
+    tracker.ts                # Reads polls and ballots from collegepolltracker.com
+    sync.ts                   # Loads past seasons from scripts/data, then adds each new poll
+    accuracy.ts               # The accuracy score: how rare each pick's gap is among all picks since 2013-14
+    leans.ts                  # Team and conference leans (each team counts once, capped)
+    model.ts                  # Every ballot scored and tallied in memory, rebuilt every 10 minutes
+    data.ts                   # Server: each page's payload
   bracket/
     predictions.ts            # Auto-fill algorithm: initializeBracket(), autoFillBracket(), computeBlendedProbability()
     evaluation.ts             # Bracket realism scoring (0-100), style tiers, finding severity levels
@@ -150,6 +167,7 @@ ml/
   - Regions: SOUTH, EAST, WEST, MIDWEST, Final Four, First Four
   - Rounds: First Four, Round of 64, Round of 32, Sweet 16, Elite 8, Final Four, Championship
 - `ap_rankings` - AP poll rankings
+- `ap_polls`, `ap_ballots`, `ap_voters` - every AP voter's ballot since 2014-15 (season 2-digit, week is the source's name like `week-7`; an empty `team_keys` means no ballot was sent)
 - `team_data` - Team metadata (colors, logos, conference)
 
 ### Column Quirks
@@ -262,6 +280,19 @@ ml/
 - The "Add a game" button was removed (Dec 2026). `scenario.added` is still counted, so a scenario saved with added games keeps them (each can be deleted from its popup); nothing creates new ones
 - UI text calls KenPom / EvanMiya / BartTorvik / NET "models"
 - Not in the nav yet: reached by typing `/custom-adjustments` (`UNLISTED_PAGES` in `components/Header.tsx` gives it its phone header title)
+
+## AP Poll (`/ap-poll`)
+- About the voters: accuracy, who votes for which team where, and leans. Ballots come from collegepolltracker.com. Past seasons ship in `scripts/data/ap-ballots.json.gz` and load on first start; `syncApBallots` checks hourly on Mondays and each morning. Source traps: `scripts/ap/README.md`
+- **Accuracy score** (0-100, `lib/ap/accuracy.ts`): each pick against the other voters' ballots in the same poll. The gap is divided by how split voters are on that team, then costs points by how rare that is in history: 1 in 10 = 1, 1 in 100 = 8, 1 in 1,000 = 27 (the cap). David's rules it must keep: one team 10 spots off scores below every team a spot or two off; a team voters are split on costs little
+- Being different from the other voters is a miss, even if later proved right
+- **Bias score** (0-100, `lib/ap/leans.ts`): one absolute scale for every voter and team: 33 = 1 in 10 (slight), 50 = 1 in 30 (clear), 67 = 1 in 100 (strong), 83 = 1 in 300 (extreme). Built from what far-off votes cost, not from the average gap: one wild ballot or misses both ways are not a bias; a few bad years still show all-time. "Sneaky" = nearly always on the same side but rarely far off
+- **Recount** drops votes, not points: a team is averaged over the votes left, so with every vote in it equals the published poll
+- A team's votes live on its team page (`/[teamKey]?tab=ap`), for any team; `/ap-poll/teams` links there
+- David likes the dot / logo strips (`strips.tsx`): use them over bare bars
+- **Conference lean** (`lib/ap/leans.ts`): each team counts once, at most 3 spots, and at least half the teams must go the same way (and twice as many as the other way). One favorite team is not a bias
+- "Higher" / "lower" always means against the other voters, and the UI says so
+- Show the numbers and let readers judge; no "doesn't deserve a vote" labels
+- The next-poll prediction and "should be" polls were dropped (Dec 27, 2026)
 
 ## Docker / Deployment
 - `docker-compose.yml` with `web` (Next.js) and `ml` (FastAPI) services

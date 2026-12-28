@@ -2,6 +2,7 @@
 
 import { useTeamProfile } from '@/app/context/TeamProfileContext';
 import { useState } from 'react';
+import ApTab from './ApTab';
 import MarchProfile, { marchState } from './MarchProfile';
 import OverviewTab from './OverviewTab';
 import StatsTab from './StatsTab';
@@ -15,6 +16,7 @@ const LABELS: Record<Tab, string> = {
 	stats: 'Stats',
 	schedule: 'Schedule',
 	history: 'History',
+	ap: 'AP Votes',
 	march: 'March'
 };
 
@@ -60,6 +62,7 @@ export default function TeamTabs({ initialTab }: { initialTab: Tab }) {
 				{tab === 'stats' && <StatsTab />}
 				{tab === 'schedule' && <TeamSchedule />}
 				{tab === 'history' && <TeamHistory />}
+				{tab === 'ap' && <ApTab />}
 				{tab === 'march' && <MarchProfile />}
 			</div>
 		</>

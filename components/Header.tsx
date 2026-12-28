@@ -2,7 +2,7 @@
 
 import { useAllRankings } from '@/app/context/RankingsContext';
 import Fuse from 'fuse.js';
-import { CalendarDays, Command, LayoutList, Lock, Search, Trophy, X } from 'lucide-react';
+import { CalendarDays, Command, LayoutList, ListOrdered, Lock, Search, Trophy, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -16,6 +16,7 @@ const LOCKED_NOTE = 'Available later in the season';
 const NAV_LINKS: { href: string; label: string; short: string; Icon: typeof LayoutList; locked?: boolean }[] = [
 	{ href: '/', label: 'Rankings', short: 'Rankings', Icon: LayoutList },
 	{ href: '/games', label: 'Scoreboard', short: 'Scores', Icon: CalendarDays },
+	{ href: '/ap-poll', label: 'AP Poll', short: 'AP Poll', Icon: ListOrdered },
 	{ href: '/march', label: 'March', short: 'March', Icon: Trophy, locked: true }
 ];
 // Pages that are not in the nav yet still get their name in the phone header
