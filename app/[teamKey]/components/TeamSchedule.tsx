@@ -18,14 +18,14 @@ import { useMemo } from 'react';
 import {
 	compositeKeyFor,
 	locLabel,
-	localTime,
 	QUAD_STYLE,
 	quadrant,
 	RATING_SOURCES,
 	type RatingSource,
 	type RatingType,
 	ratingCell,
-	shortDate
+	shortDate,
+	tipTime
 } from './schedule';
 import { CARD, CardTitle, RankChip, Seg, TIER_LEGEND, tierChip } from './ui';
 import { useWinChances } from './useWinChances';
@@ -266,10 +266,8 @@ function Result({ game: g, chance }: { game: ParsedEspnGame; chance: number | nu
 		);
 	}
 	return (
-		<span className="inline-flex items-center gap-1.5" suppressHydrationWarning>
-			<span className="text-slate-400" suppressHydrationWarning>
-				{localTime(g.time)}
-			</span>
+		<span className="inline-flex items-center gap-1.5">
+			<span className="text-slate-400">{tipTime(g.time)}</span>
 			{chance != null && (
 				<span className="text-[11px] text-violet-300" title="Model win chance">
 					{Math.round(chance * 100)}%

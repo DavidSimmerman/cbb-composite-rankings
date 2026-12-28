@@ -41,13 +41,10 @@ export const locLabel = (g: { homeAway: string }) => (g.homeAway === 'home' ? 'v
 export const shortDate = (date: string) =>
 	new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-// ESPN lists tip times in Eastern
-export function localTime(time: string | undefined) {
-	if (!time) return '';
-	if (time === 'TBD') return 'TBD';
-	const date = new Date(`${new Date().toDateString()} ${time} GMT-0500`);
-	if (Number.isNaN(date.getTime())) return time;
-	return date.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+// ESPN lists tip times in Eastern ("7:00 PM"; a stored game's clock is "7:00 PM EST"). Shown as Eastern,
+// like the game page and scoreboard, so the server and every browser agree. TBD, Postponed etc. stay as they are.
+export function tipTime(time: string | undefined) {
+	return time?.replace(/^(\d{1,2}:\d{2})\s*([AP]M)(\s*E[SD]T)?$/, '$1 $2 ET') ?? '';
 }
 
 const keyMap: Record<RatingType, Record<RatingSource, keyof CompiledTeamData>> = {

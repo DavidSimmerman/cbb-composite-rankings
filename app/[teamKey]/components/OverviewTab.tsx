@@ -10,7 +10,7 @@ import { TrendingDown, TrendingUp } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { locLabel, localTime } from './schedule';
+import { locLabel, tipTime } from './schedule';
 import { CARD, CardTitle, RankChip, Seg, tier, tierText } from './ui';
 import { useTeamView } from './useTeamView';
 import { useWinChances } from './useWinChances';
@@ -129,9 +129,9 @@ function NextGame({ game: g }: { game: ParsedEspnGame }) {
 
 	const body = (
 		<>
-			<div className="text-[11px] uppercase tracking-wider text-violet-300/80 whitespace-nowrap truncate" suppressHydrationWarning>
+			<div className="text-[11px] uppercase tracking-wider text-violet-300/80 whitespace-nowrap truncate">
 				{g.is_live ? 'Live now' : 'Next game'} · {date}
-				{!g.is_live && g.time && ` · ${localTime(g.time)}`}
+				{!g.is_live && g.time && ` · ${tipTime(g.time)}`}
 			</div>
 			<div className="flex items-center gap-2.5 lg:gap-3 mt-2">
 				<TeamLogo teamKey={profile.team_key} size={80} className="size-[30px] shrink-0 object-contain" />
