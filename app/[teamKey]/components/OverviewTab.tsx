@@ -10,7 +10,7 @@ import { TrendingDown, TrendingUp } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { locLabel, tipTime } from './schedule';
+import { locLabel, useTipTime } from './schedule';
 import { CARD, CardTitle, RankChip, Seg, tier, tierText } from './ui';
 import { useTeamView } from './useTeamView';
 import { useWinChances } from './useWinChances';
@@ -115,6 +115,7 @@ export default function OverviewTab() {
 function NextGame({ game: g }: { game: ParsedEspnGame }) {
 	const profile = useTeamProfile();
 	const view = useTeamView();
+	const tip = useTipTime(g.date, g.time);
 	const chances = useWinChances(profile.team_key, g.is_live ? [] : [g]);
 	// No prediction for opponents outside the model (non-D1)
 	const p = g.opp.team_key ? chances[g.game_id] : null;
@@ -131,7 +132,7 @@ function NextGame({ game: g }: { game: ParsedEspnGame }) {
 		<>
 			<div className="text-[11px] uppercase tracking-wider text-violet-300/80 whitespace-nowrap truncate">
 				{g.is_live ? 'Live now' : 'Next game'} · {date}
-				{!g.is_live && g.time && ` · ${tipTime(g.time)}`}
+				{!g.is_live && g.time && ` · ${tip}`}
 			</div>
 			<div className="flex items-center gap-2.5 lg:gap-3 mt-2">
 				<TeamLogo teamKey={profile.team_key} size={80} className="size-[30px] shrink-0 object-contain" />

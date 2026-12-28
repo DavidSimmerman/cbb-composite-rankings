@@ -1,5 +1,5 @@
 // Checks the tip-off times on the team page (Next game card and Schedule tab): ESPN lists them in
-// Eastern, and they must read the same whatever zone the server or the visitor is in, all year.
+// Eastern. The server sends Eastern whatever its own zone; the browser then shows the visitor's zone, all year.
 //
 //   node scripts/check-tip-times.mts
 import assert from 'node:assert/strict';
@@ -16,9 +16,12 @@ const load = async (path: string) => (await jiti.import(`${root}${path}`)) as Re
 const { RankingsProvider } = await load('app/context/RankingsContext.tsx');
 const { TeamProfileProvider } = await load('app/context/TeamProfileContext.tsx');
 const { default: TeamSchedule } = await load('app/[teamKey]/components/TeamSchedule.tsx');
+const { tipTime } = (await load('app/[teamKey]/components/schedule.ts')) as unknown as {
+	tipTime: (date: string, time: string | undefined, local: boolean) => string;
+};
 const { default: OverviewTab } = await load('app/[teamKey]/components/OverviewTab.tsx');
 
-/** The text a tab shows for a team whose only game is at this time. The server and the browser run the same code. */
+/** The text a tab shows for a team whose only game is at this time. As the server sends it. */
 function shown(Tab: ComponentType<object>, date: string, time: string | undefined) {
 	const game = { game_id: '1', date, homeAway: 'home', opp: '150', time, is_live: false };
 	const profile = {
@@ -75,4 +78,33 @@ for (const date of ['2027-01-09', '2027-03-20']) {
 			}
 		});
 	}
+}
+
+// What the browser switches to: [visitor's zone, game date, listed Eastern time, shown]
+const LOCAL: [string, string, string, string][] = [
+	['America/New_York', '2027-01-09', '7:00 PM', '7:00 PM ET'],
+	['America/New_York', '2027-03-20', '7:00 PM', '7:00 PM ET'],
+	['America/Chicago', '2027-01-09', '7:00 PM EST', '6:00 PM CT'],
+	['America/Los_Angeles', '2027-03-20', '7:00 PM EDT', '4:00 PM PT'],
+	['America/Los_Angeles', '2027-01-09', '12:00 PM', '9:00 AM PT'],
+	// Arizona and Hawaii don't change their clocks
+	['America/Phoenix', '2027-01-09', '7:00 PM', '5:00 PM MST'],
+	['America/Phoenix', '2027-03-20', '7:00 PM', '4:00 PM MST'],
+	['Pacific/Honolulu', '2027-01-09', '12:00 AM', '7:00 PM HST (Fri)'],
+	['Europe/London', '2027-01-09', '7:00 PM', '12:00 AM GMT (Sun)'],
+	['Europe/Berlin', '2027-01-09', '1:00 PM', '7:00 PM GMT+1'],
+	['America/Chicago', '2027-01-09', 'TBD', 'TBD'],
+	['America/Chicago', '2027-01-09', 'Postponed', 'Postponed']
+];
+for (const [zone, date, listed, expected] of LOCAL) {
+	test(`visitor in ${zone}, ${date} ${listed}`, () => {
+		const realZone = process.env.TZ;
+		process.env.TZ = zone;
+		try {
+			assert.equal(tipTime(date, listed, true), expected);
+		} finally {
+			if (realZone === undefined) delete process.env.TZ;
+			else process.env.TZ = realZone;
+		}
+	});
 }

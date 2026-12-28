@@ -25,7 +25,7 @@ import {
 	type RatingType,
 	ratingCell,
 	shortDate,
-	tipTime
+	useTipTime
 } from './schedule';
 import { CARD, CardTitle, RankChip, Seg, TIER_LEGEND, tierChip } from './ui';
 import { useWinChances } from './useWinChances';
@@ -246,6 +246,7 @@ function Quad({ game }: { game: ParsedEspnGame }) {
 }
 
 function Result({ game: g, chance }: { game: ParsedEspnGame; chance: number | null | undefined }) {
+	const tip = useTipTime(g.date, g.time);
 	if (g.is_live && g.live_score) {
 		const diff = g.live_score.teamScore - g.live_score.oppScore;
 		return (
@@ -267,7 +268,7 @@ function Result({ game: g, chance }: { game: ParsedEspnGame; chance: number | nu
 	}
 	return (
 		<span className="inline-flex items-center gap-1.5">
-			<span className="text-slate-400">{tipTime(g.time)}</span>
+			<span className="text-slate-400">{tip}</span>
 			{chance != null && (
 				<span className="text-[11px] text-violet-300" title="Model win chance">
 					{Math.round(chance * 100)}%
