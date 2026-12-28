@@ -133,13 +133,12 @@ export async function getTeamListPayload(): Promise<TeamListPayload | null> {
 	const m = await getApModel();
 	if (!m) return null;
 	const poll = m.polls[m.polls.length - 1];
-	const seen = new Set<string>();
-	for (const p of m.polls) for (const teams of p.ballots.values()) for (const t of teams) if (t) seen.add(t);
 	const now = poll.official.map(([team]) => {
 		const spots = spotsFor(poll, team);
 		const average = mean(spots);
 		return {
 			team,
+			name: m.teamName(team),
 			rank: poll.ranks.get(team) ?? null,
 			average: round(average),
 			range: middle(spots),
@@ -149,8 +148,7 @@ export async function getTeamListPayload(): Promise<TeamListPayload | null> {
 	return {
 		date: poll.date,
 		ballots: poll.ballots.size,
-		now,
-		all: [...seen].map(team => ({ team, name: m.teamName(team) })).sort((a, b) => a.name.localeCompare(b.name))
+		now
 	};
 }
 

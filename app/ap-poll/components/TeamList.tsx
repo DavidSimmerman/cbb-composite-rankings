@@ -5,15 +5,12 @@ import TeamLogo from '@/components/TeamLogo';
 import type { TeamListPayload } from '@/lib/ap/types';
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Select, shortDate, spotName } from './shared';
+import { shortDate, spotName } from './shared';
 import { VoteStrip } from './strips';
 
 export default function TeamList({ data }: { data: TeamListPayload }) {
 	const [order, setOrder] = useState<'rank' | 'split'>('rank');
-	const router = useRouter();
-	const names = new Map(data.all.map(t => [t.team, t.name]));
 	const width = (t: { range: [number, number] }) => t.range[1] - t.range[0];
 	const rows = order === 'rank' ? data.now : [...data.now].sort((a, b) => width(b) - width(a));
 	const cols = 'grid items-center gap-x-3 px-2 lg:gap-x-5 grid-cols-[26px_minmax(0,1fr)_minmax(0,1.2fr)_46px] lg:grid-cols-[40px_220px_minmax(0,1fr)_170px_90px_16px]';
@@ -27,12 +24,6 @@ export default function TeamList({ data }: { data: TeamListPayload }) {
 						{ key: 'rank', label: 'By rank' },
 						{ key: 'split', label: 'Most split' }
 					]}
-				/>
-				<Select
-					label="Any team"
-					value=""
-					onChange={t => t && router.push(`/${t}?tab=ap`)}
-					options={[{ key: '', label: 'Any team since 2014' }, ...data.all.map(t => ({ key: t.team, label: t.name }))]}
 				/>
 				<p className="w-full lg:w-auto lg:ml-auto text-[12.5px] text-slate-400">Pick a team to see who voted where. Poll of {shortDate(data.date)}.</p>
 			</div>
@@ -52,7 +43,7 @@ export default function TeamList({ data }: { data: TeamListPayload }) {
 						<span className="font-semibold text-white">{t.rank ?? <span className="font-normal text-slate-500">NR</span>}</span>
 						<span className="flex min-w-0 items-center gap-2">
 							<TeamLogo teamKey={t.team} size={50} className="size-6 shrink-0 object-contain" />
-							<span className="truncate text-slate-100">{names.get(t.team) ?? t.team}</span>
+							<span className="truncate text-slate-100">{t.name}</span>
 						</span>
 						<VoteStrip counts={t.spots} mark={t.rank} />
 						<span className="hidden lg:block text-[12.5px] text-slate-400">{t.range[0] === t.range[1] ? spotName(t.range[0]) : `${spotName(t.range[0])} to ${spotName(t.range[1]).toLowerCase()}`}</span>

@@ -96,9 +96,7 @@ export interface TeamListPayload {
 	date: string;
 	ballots: number;
 	/** Every team with a vote in the latest poll. `spots`: votes at 1st ... 25th, then left off */
-	now: { team: string; rank: number | null; average: number; range: [number, number]; spots: number[] }[];
-	/** Every team with a vote in any poll */
-	all: { team: string; name: string }[];
+	now: { team: string; name: string; rank: number | null; average: number; range: [number, number]; spots: number[] }[];
 }
 
 export interface PickView {
