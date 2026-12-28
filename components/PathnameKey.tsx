@@ -4,6 +4,9 @@ import Loading from '@/app/loading';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
+// A navigation that has not arrived by now has failed: give the page back
+const NAVIGATION_TIMEOUT_MS = 10_000;
+
 export default function NavigationLoader({ children }: { children: React.ReactNode }) {
 	const pathname = usePathname();
 	const [isNavigating, setIsNavigating] = useState(false);
@@ -17,7 +20,16 @@ export default function NavigationLoader({ children }: { children: React.ReactNo
 	}, [pathname]);
 
 	useEffect(() => {
+		if (!isNavigating) return;
+		const timeout = setTimeout(() => setIsNavigating(false), NAVIGATION_TIMEOUT_MS);
+		return () => clearTimeout(timeout);
+	}, [isNavigating]);
+
+	useEffect(() => {
 		const handleClick = (e: MouseEvent) => {
+			// These open a new tab or window, or download: this page stays where it is
+			if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+
 			const anchor = (e.target as Element).closest('a[href]') as HTMLAnchorElement | null;
 			if (!anchor || anchor.target || anchor.download) return;
 
