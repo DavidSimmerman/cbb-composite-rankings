@@ -166,7 +166,7 @@ ml/
   - Data from 2002-2025 (no 2020), 63 games/season pre-2011, 67 after (First Four)
   - Regions: SOUTH, EAST, WEST, MIDWEST, Final Four, First Four
   - Rounds: First Four, Round of 64, Round of 32, Sweet 16, Elite 8, Final Four, Championship
-- `ap_rankings` - AP poll rankings
+- `ap_rankings` - AP poll rankings (team_key, rank, date). Tied teams share a rank (two at 8, nobody at 9); `updateApPollRankings` replaces the day's rows as a set from ESPN's AP-only page
 - `ap_polls`, `ap_ballots`, `ap_voters` - every AP voter's ballot since 2014-15 (season 2-digit, week is the source's name like `week-7`; an empty `team_keys` means no ballot was sent)
 - `team_data` - Team metadata (colors, logos, conference)
 
