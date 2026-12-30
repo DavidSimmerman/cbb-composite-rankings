@@ -66,6 +66,15 @@ export async function register() {
 		setTimeout(syncGames, 60_000);
 		cron.schedule('30 6 * * *', syncGames);
 
+		// The March pages are worked out from every game's box score: both teams' totals and every
+		// player's line, games against teams outside Division I included. Fill what is missing
+		// shortly after start (the first start reads the whole season, about ten minutes), then each
+		// morning; the last three days are read again every time.
+		const { syncBoxScores } = await import('./lib/march/box-sync');
+		const syncBoxes = () => syncBoxScores().catch(e => console.error('[box scores] failed:', e));
+		setTimeout(syncBoxes, 90_000);
+		cron.schedule('45 6 * * *', syncBoxes);
+
 		const { updateTeamData } = await import('./lib/espn/espn-team-data');
 
 		cron.schedule('0 0 1 * *', () => {

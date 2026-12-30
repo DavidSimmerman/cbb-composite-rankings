@@ -492,44 +492,76 @@ const BM_NAME_OVERRIDES: Record<string, string> = {
 	'UC Santa Barbara': 'uc_santa_barbara', 'Grand Canyon': 'grand_canyon',
 	'New Mexico State': 'new_mexico_st',
 	'McNeese St': 'mcneese', 'McNeese State': 'mcneese',
+	'Pennsylvania': 'penn', 'Massachusetts-Lowell': 'umass_lowell', 'Grambling': 'grambling_st',
+	"St. Joseph's": 'saint_josephs', "St. Peter's": 'saint_peters',
 };
 
 function bmNameToTeamKey(name: string): string {
 	if (BM_NAME_OVERRIDES[name]) return BM_NAME_OVERRIDES[name];
 	return name.toLowerCase()
+		.replace(/^nc-/, 'unc_')
 		.replace(/\s+state$/i, '_st')
-		.replace(/\s+/g, '_')
-		.replace(/[.'()]/g, '')
+		.replace(/[\s-]+/g, '_')
+		.replace(/[.'()&]/g, '')
 		.replace(/_+/g, '_');
 }
 
-type BracketMatrixEntry = { team_key: string; avg_seed: number; team_name: string };
+// seed: the seed line Bracket Matrix gives the team. Not avg_seed rounded, and not four teams per line:
+// in the 76-team field, lines with opening-round games hold more than four.
+type BracketMatrixEntry = { team_key: string; seed: number; avg_seed: number; team_name: string };
 
 let _bmCache: BracketMatrixEntry[] | null = null;
 let _bmCacheTime = 0;
 const BM_CACHE_TTL = 3600_000;
 
-async function getBracketMatrixSeeds(): Promise<BracketMatrixEntry[]> {
+/** When Bracket Matrix last updated its page (YYYY-MM-DD) and how many bracket forecasts it averages, as of the last read */
+let _bmInfo: { updated?: string; sources?: number } = {};
+
+/** "Last Updated December 26" -> the latest such date that is not in the future */
+function bmUpdatedDate(text: string): string | undefined {
+	const m = text.match(/Last Updated\s+([A-Za-z]+)\s+(\d{1,2})/i);
+	if (!m) return undefined;
+	const month = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[1].slice(0, 3).toLowerCase());
+	if (month < 0) return undefined;
+	const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+	const day = `${String(month + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+	const year = Number(today.slice(0, 4));
+	return `${year}-${day}` <= today ? `${year}-${day}` : `${year - 1}-${day}`;
+}
+
+/** The projected field, with the day Bracket Matrix last updated it and how many bracket forecasts it averages. */
+export async function getBracketMatrixField(): Promise<{ seeds: BracketMatrixEntry[]; updated?: string; sources?: number }> {
+	const seeds = await getBracketMatrixSeeds();
+	return { seeds, ..._bmInfo };
+}
+
+export async function getBracketMatrixSeeds(): Promise<BracketMatrixEntry[]> {
 	if (_bmCache && Date.now() - _bmCacheTime < BM_CACHE_TTL) return _bmCache;
 
 	try {
-		const res = await fetch('http://www.bracketmatrix.com/', {
+		const res = await fetch('https://www.bracketmatrix.com/', {
 			signal: AbortSignal.timeout(10_000),
 		});
 		if (!res.ok) return _bmCache ?? [];
 		const html = await res.text();
 		const $ = cheerioLoad(html);
 		const teams: BracketMatrixEntry[] = [];
+		let sources = 0;
+		let updated: string | undefined;
 
 		$('tr').each((_i, row) => {
 			const cells = $(row).find('td');
 			const texts: string[] = [];
 			cells.each((_j, cell) => { texts.push($(cell).text().trim()); });
+			if (!updated && texts.some(t => /Last Updated/i.test(t))) updated = bmUpdatedDate(texts.join(' '));
 			if (texts[0] && /^\d+$/.test(texts[0]) && texts.length > 3 && texts[1]) {
 				const avgSeed = parseFloat(texts[3]);
 				if (!isNaN(avgSeed)) {
+					// the column after the average seed: how many of the forecasts have this team in
+					if (/^\d+$/.test(texts[4] ?? '')) sources = Math.max(sources, parseInt(texts[4], 10));
 					teams.push({
 						team_key: bmNameToTeamKey(texts[1]),
+						seed: parseInt(texts[0], 10),
 						avg_seed: avgSeed,
 						team_name: texts[1],
 					});
@@ -539,6 +571,7 @@ async function getBracketMatrixSeeds(): Promise<BracketMatrixEntry[]> {
 
 		_bmCache = teams;
 		_bmCacheTime = Date.now();
+		_bmInfo = { updated, sources: sources || undefined };
 		return teams;
 	} catch {
 		return _bmCache ?? [];
@@ -1116,7 +1149,7 @@ async function getMarchAnalysis(teamKey: string, fullRatings: Record<string, Ful
 	const bmEntry = bmSeeds?.find(b => b.team_key === teamKey);
 	const projectedSeed = tournamentEntry
 		? tournamentEntry.seed
-		: bmEntry ? Math.round(bmEntry.avg_seed) : rankToSeed(ratings.kp_rank ?? 100);
+		: bmEntry ? bmEntry.seed : rankToSeed(ratings.kp_rank ?? 100);
 
 	// ─── Seed Line Analysis ──────────────────────────────────────────────
 	const seedTeams = dataset.filter(t => t.seed === projectedSeed);
@@ -1414,7 +1447,7 @@ export async function getMarchPageData(): Promise<MarchPageData> {
 		const bmSeeds = await getBracketMatrixSeeds();
 		teamEntries = bmSeeds.map(b => ({
 			team_key: b.team_key,
-			seed: Math.round(b.avg_seed),
+			seed: b.seed,
 			avg_seed: b.avg_seed,
 			team_name: b.team_name,
 		}));
@@ -1483,7 +1516,10 @@ export async function getMarchPageData(): Promise<MarchPageData> {
 	const bracketTeams: BracketTeamSummary[] = [];
 	await Promise.all(teamEntries.map(async entry => {
 		const teamRatings = bulkRatings[entry.team_key];
-		if (!teamRatings) return;
+		if (!teamRatings) {
+			console.warn(`March: no ratings for bracket team "${entry.team_name}" (${entry.team_key}), left out`);
+			return;
+		}
 		const analysis = await getMarchAnalysis(entry.team_key, teamRatings as any);
 		if (!analysis) return;
 		const td = allTeamData[entry.team_key];
@@ -1510,13 +1546,7 @@ export async function getMarchPageData(): Promise<MarchPageData> {
 		});
 	}));
 
-	// For Bracket Matrix fallback: assign projected seeds from avg_seed ranking
-	if (!tournamentTeams) {
-		bracketTeams.sort((a, b) => a.avg_seed! - b.avg_seed!);
-		for (let i = 0; i < bracketTeams.length; i++) {
-			bracketTeams[i].projected_seed = Math.min(16, Math.floor(i / 4) + 1);
-		}
-	}
+	bracketTeams.sort((a, b) => a.projected_seed - b.projected_seed || (a.avg_seed ?? 0) - (b.avg_seed ?? 0));
 
 	return { factor_matrix: factorMatrix, global_min: globalMin, global_max: globalMax, bracket_teams: bracketTeams, seed_baselines: seedBaselines };
 }

@@ -10,14 +10,14 @@ import BrandLogo from './BrandLogo';
 import TeamLogo from './TeamLogo';
 import { Popover, PopoverAnchor, PopoverContent } from './ui/popover';
 
-// Upsets and Bracket are hidden until tournament season; March shows locked with a note.
+// Upsets and Bracket are hidden until tournament season. `locked` shows a link greyed out with a note.
 // The pages themselves still exist at their URLs.
 const LOCKED_NOTE = 'Available later in the season';
 const NAV_LINKS: { href: string; label: string; short: string; Icon: typeof LayoutList; locked?: boolean }[] = [
 	{ href: '/', label: 'Rankings', short: 'Rankings', Icon: LayoutList },
 	{ href: '/games', label: 'Scoreboard', short: 'Scores', Icon: CalendarDays },
 	{ href: '/ap-poll', label: 'AP Poll', short: 'AP Poll', Icon: ListOrdered },
-	{ href: '/march', label: 'March', short: 'March', Icon: Trophy, locked: true }
+	{ href: '/march', label: 'March', short: 'March', Icon: Trophy }
 ];
 // Pages that are not in the nav yet still get their name in the phone header
 const UNLISTED_PAGES = [{ href: '/custom-adjustments', label: 'Custom Adjustments' }];

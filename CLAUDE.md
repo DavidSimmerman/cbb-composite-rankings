@@ -26,7 +26,7 @@ app/
       schedule.ts             # Quadrant rules, rating/game-delta cell values, time formatting
       TeamHistory.tsx         # Season history bars (plain divs)
       ApTab.tsx               # AP Votes tab (?tab=ap): votes by spot, biggest fans and haters; fetched from /api/ap-poll/team when opened
-      MarchProfile.tsx        # March tab: shared MarchCards restyled; locked before Feb 1, hidden for past seasons
+      MarchProfile.tsx        # March tab: renders TeamMarch (app/march/components); locked before Dec 28, hidden for past seasons and teams not in the Bracket Matrix field
       useTeamView.ts          # Header data for the latest season (live rankings) or a past one (final snapshot)
       useWinChances.ts        # Upcoming-game win chances from /api/games/predict
   games/
@@ -81,13 +81,14 @@ app/
     conferences/page.tsx      # Voters who rank a conference higher or lower across the board
     components/               # Client component per page. strips.tsx: the dot / logo / vote strips; recount.ts: the counting; TeamVotes.tsx: the AP Votes tab of team pages
   march/
-    page.tsx                  # March Madness analysis tool (server component)
+    page.tsx                  # Tournament odds (server component): getMarchData() -> listData() -> MarchClient; "getting ready" while box scores load
     components/
-      MarchPageClient.tsx     # Client wrapper, renders TournamentTeams
-      TournamentTeams.tsx     # Team list + detail panel with March profile cards
-      FactorExplorer.tsx      # Factor × Tier matrix visualization
-    factors/
-      page.tsx                # Dedicated style factors route (/march/factors)
+      MarchClient.tsx         # Header + Teams / Champion / Trends tabs (?tab=teams|champion|trends, tabs.ts)
+      TeamsTab.tsx            # Every projected team: March Score, playstyle adjustment, chance to reach each round
+      ChampionTab.tsx         # Champion Score tiers (Favorites / Contenders / Long shots), the six-box checklist, popular rules checked
+      TrendsTab.tsx           # The four things the rankings miss with each one's record by season, and what was tested and does not matter
+      TeamMarch.tsx           # One team's March view; shown as the March tab of its team page
+      pieces.tsx              # Shared bits: card, score badge, season boxes, help box
   api/
     ap-poll/team/route.ts     # One team's AP votes for a season, with its fans and haters
     whatif/route.ts           # One season's games, games to come + published and preseason ratings for the Custom Adjustments page
@@ -100,14 +101,14 @@ components/
   Header.tsx                  # Global header with search
   games/
     SimilarOpponents.tsx      # Shared similar-opponent game cards (used by game detail + bracket preview)
-  march/
+  march/                      # The older style-factor March cards: now only used by /bracket and /upsets
     MarchCards.tsx             # Shared March profile cards (SeedLineCard, SimilarTeamsCard, StyleFactorsCard)
     MarchScoreBadge.tsx        # Score badge + getMarchScoreColor() color gradient
 lib/
   grades.ts                   # Team page letter grades: percentile vs all D1 teams -> A+..F
   team-colors.ts              # teamTone / matchupTones: team colours toned for the dark canvas, no clashes
   rankings/
-    profile.ts                # getTeamProfile(), getSeasonSnapshots(), getMarchPageData(), getBracketPageData()
+    profile.ts                # getTeamProfile(), getSeasonSnapshots(), getMarchPageData() (older March data, /bracket and /upsets only), getBracketPageData(), getBracketMatrixSeeds() / getBracketMatrixField()
     team-stats.ts             # Stats tab sections: every stat ranked against all D1 teams that season
   whatif/
     engine.ts                 # Rating solver: opponent-adjusted offense/defense from game results, plus a wins-only rating
@@ -126,11 +127,23 @@ lib/
     predictions.ts            # Auto-fill algorithm: initializeBracket(), autoFillBracket(), computeBlendedProbability()
     evaluation.ts             # Bracket realism scoring (0-100), style tiers, finding severity levels
     warnings.ts               # Warning system for unlikely bracket picks
+  march/                      # The March pages' data (details: scripts/march/README.md)
+    data.ts                   # getMarchData() / getMarchTeam(): built from the database, kept 10 minutes; marchGettingReady()
+    live.ts                   # Reads the inputs (box scores, rankings, Bracket Matrix field, tempo, AP); throws BoxScoresNotReady until box scores reach the present
+    build.ts                  # Inputs -> MarchData: our rankings without NET, the four values, odds, March Score, Champion Score, similar teams. No database
+    features.ts               # Team numbers from box scores; roster.ts: proven players
+    factors.ts                # The four values, read from today's numbers at their March weight (setInForce picks the date's spreads); odds.ts: tournament odds from ratings
+    static.ts, static/        # Research results that do not change in a season: weights, past teams, champion model, last season's players
+    box-sync.ts               # Keeps espn_team_box / espn_player_box complete from ESPN (90 s after start, then 6:45 AM daily)
+    format.ts                 # Every word, colour and number format on the pages; listData() / teamView() trim the payload
+    types.ts                  # MarchData, MarchTeam
   espn/
     espn-stats.ts             # EspnStats interface (250+ columns)
     espn-team-ids.ts          # ESPN ID to team_key mapping
+    box-score.ts              # A game's box score from ESPN's summary: both teams' totals and every player's line
 scripts/
   whatif/                     # Tuning the Custom Adjustments models against the real ones (README.md there)
+  march/                      # README.md: how the March feed is built and checked against the research; sync-box-scores.mts runs the box-score sync by hand
   scrape-tournament.ts        # Scrapes ESPN bracket + fetches games, saves to tournament_games + espn_games
   simulate-brackets.ts        # Bracket simulation: runs N auto-fills, compares to historical benchmarks
   simulate-historical.ts      # Multi-season validation: loads past tournament fields (2015-2024), runs sims per year
@@ -168,6 +181,7 @@ ml/
   - Rounds: First Four, Round of 64, Round of 32, Sweet 16, Elite 8, Final Four, Championship
 - `ap_rankings` - AP poll rankings (team_key, rank, date). Tied teams share a rank (two at 8, nobody at 9); `updateApPollRankings` replaces the day's rows as a set from ESPN's AP-only page
 - `ap_polls`, `ap_ballots`, `ap_voters` - every AP voter's ballot since 2014-15 (season 2-digit, week is the source's name like `week-7`; an empty `team_keys` means no ballot was sent)
+- `espn_team_box`, `espn_player_box` - box scores of every finished game with at least one Division I team (season 4-digit, date DATE, teams by ESPN id because games against non-Division I teams are kept, unlike `espn_games`). `espn_box_days` - days whose games are all stored. Filled by `lib/march/box-sync.ts`; the March pages are worked out from these
 - `team_data` - Team metadata (colors, logos, conference)
 
 ### Column Quirks
@@ -202,17 +216,21 @@ ml/
 - Scrolls to rightmost (most recent) on mount via callback ref
 - Data from `getSeasonSnapshots()` in `lib/rankings/profile.ts` using LEFT JOIN LATERAL for composites
 
-## March Tournament Analysis System
-- **Style Factors**: 18 factors (3pt rate, FT rate, turnover rate, defense, tempo, rebound rate, 3pt defense, TO margin, EFG% — each high/low)
-- Tier-based system: top-N / bottom-N in country (tiers: 5, 10, 15, 25, 35, 50, 75, 100)
-- `computeWinsAboveSeed()` measures actual tournament wins minus seed baseline
-- Percentile scoring (0-100) using global min/max across all factor cells
-- **March Score**: `styleScore * 0.4 + compsScore * 0.3 + ratingScore * 0.3`
-- **SeasonRankMaps**: Computed per-season rankings for stats without DB rank columns (defense, tempo, 3pt defense, TO margin, EFG%)
-- **Historical Comps**: Similar teams by rating/style matched to tournament outcomes
-- Color gradient: oklch-based, 0-30 red → 45-55 grey → 70+ green (getMarchScoreColor)
-- Data flows: `getMarchPageData()` → `MarchPageData` → `MarchPageClient` → `TournamentTeams` / `FactorExplorer`
-- Factor explorer at `/march/factors` (dedicated route), linked from both `/march` and team profile pages
+## March (`/march` and each team's March tab)
+- One payload, `MarchData` (`lib/march/types.ts`), from `getMarchData()`: built from the database for the season in progress, kept in memory 10 minutes (an old copy is served while a new one is made). `/march` sends `listData()`, a team page `teamView()` (both in `lib/march/format.ts`). How it is built and checked: `scripts/march/README.md`
+- **Our rankings here leave NET out** (KenPom, EvanMiya and BartTorvik combined; David's decision). `now` is that rank; `rk` is the rank the Rankings page shows, used in sentences so they match the header
+- **Playstyle adjustment** (David's name, Dec 30 2026; was "Hidden edge"; `ADJ` / `ADJ_SHORT` in `lib/march/format.ts`): four things the rankings miss, in points a game: Proven players (`rost`), Rebounding and turnovers (`poss`), Shot blocking (`blk`), Players out (`miss`). Each is measured against what teams ranked that high usually have, so 71st in blocks is a minus for the top team: every sentence on the page has to say so
+- **No projecting** (David, Dec 30 2026: "you are trying to project the rest of the season ... Fans will understand numbers can change"). Today's numbers are read as they are, at what such numbers are worth in March (one set of weights, the Mar 12 fit, all season). Nothing is shrunk or held back for being early, nothing guesses how a team will change, and no sentence says what a team will do later. Players out counts the day a regular misses a game. Details and what it cost: `scripts/march/README.md`
+- **Three-point shooting is not a factor.** "Hot and cold shooting" (marking teams down for shooting above their players' past) was removed Dec 30 2026 after David objected four times: it is a regression projection. Good shooting is already in the rankings and adds nothing on top. Do not bring it back without him asking
+- The six dates (Dec 28, Jan 15, Jan 31, Feb 15, Mar 1, Mar 12) now only pick how teams are compared (that date's spreads and rating lines) and which past record the Trends tab shows (`setInForce`)
+- **March Score** (0-100, not a percent): where a team's expected tournament wins, playstyle adjustment included, sit among past teams given the same seed. It only compares teams on the same seed. The adjustment is already in it: `mk0` / `r0` are the score and chances without it, and the team tab's adjustment card says what it moved ("would be 96, not 76")
+- **Champion Score** (0-100): 100 x (1 + log10(chance) / 3), the chance from the title odds and six checklist boxes. Favorites 60+, Contenders 25-59, Long shots under 25. "Preseason rank" = top 25 of the field in preseason AP votes, or one of its 16 best roster records (so a team whose players were cleared late is not left out)
+- "Typical N seed" chances are the average of the same odds run on every past field, not raw history (too noisy: 1 of 64 two seeds won it all)
+- **Box scores**: the first start of a season reads them all from ESPN (about 10 minutes, about 2,800 games by late December). Until they reach the present `/march` says so and team pages have no March tab (`BoxScoresNotReady`)
+- **Static files** (`lib/march/static/`) come from the research folder (`.localdb/march`, not in git) via `.localdb/march/build/export_static.py`. Re-export after any research re-run, and `players.json.gz` once before each new season
+- Wording rules (David): plain words a casual fan knows, no jargon, short labels that do not wrap, never state the obvious, always say what a bar or number measures. All page text lives in `lib/march/format.ts` and the tab components
+- The field is Bracket Matrix's projection (`getBracketMatrixField`: seeds, the day it was updated, how many forecasts). Not yet switched to the real bracket after Selection Sunday
+- The older style-factor system (`getMarchPageData`, `components/march/*`, 18 style factors, `styleScore * 0.4 + compsScore * 0.3 + ratingScore * 0.3`) is still what `/bracket` and `/upsets` use
 
 ## ML Prediction System
 - Two XGBoost models: win probability (classifier) + score margin (regressor)
@@ -225,6 +243,7 @@ ml/
 
 ## Bracket Prediction System
 - Route: `/bracket` with desktop bracket tree (`BracketView`) + mobile round-by-round (`RoundView`)
+- Projected seeds are Bracket Matrix's own seed lines (`getBracketMatrixSeeds`). The field is 76 teams from 2027 (12 opening-round games), so some lines hold more than four teams; the bracket page itself still assumes 68
 - Uses Bracket Matrix projected seedings, randomly assigns to 4 regions
 - State managed in `BracketContext` with localStorage persistence (region assignments + picks)
 - Initialization + pick restoration in `useState` lazy initializer (avoids useEffect race conditions)

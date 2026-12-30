@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import Header from '@/components/Header';
 import { getTeamProfile } from '@/lib/rankings/profile';
+import { getMarchTeam } from '@/lib/march/data';
+import { teamView } from '@/lib/march/format';
 import { getTeamData } from '@/lib/espn/espn-team-data';
 import { getRankings } from '@/lib/rankings/rankings';
 import { teamTone } from '@/lib/team-colors';
@@ -42,6 +44,8 @@ export default async function TeamPage({
 	const allRankings = await getRankings(profile.season !== profile.latest_season ? profile.season : undefined);
 	const wanted = new Set([teamKey, ...profile.schedule.map(g => ESPN_TO_TEAM_KEY[g.opp]).filter(Boolean)]);
 	const pageRankings = allRankings.filter(t => wanted.has(t.team_key));
+	// The March tab: only this season, and only for a team in the projected field
+	const march = profile.season === profile.latest_season ? await getMarchTeam(teamKey) : null;
 	const initialTab: Tab = TABS.includes(tab as Tab) ? (tab as Tab) : 'overview';
 	const glow = teamTone(profile.team_data?.color, profile.team_data?.secondary_color);
 
@@ -71,10 +75,11 @@ export default async function TeamPage({
 					type="application/ld+json"
 					dangerouslySetInnerHTML={{ __html: JSON.stringify(teamJsonLd) }}
 				/>
-				<div className="relative flex-1 min-h-0 overflow-auto">
+				{/* overflow-x-hidden: the tab bar's full-width backdrop must not add a sideways scroll; wide tables scroll inside their own boxes */}
+				<div className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
 					<div className="max-w-340 mx-auto pb-6 lg:pb-10">
 						<TeamHero />
-						<TeamTabs initialTab={initialTab} />
+						<TeamTabs initialTab={initialTab} march={march ? teamView(march.data, march.team) : null} />
 					</div>
 				</div>
 			</div>

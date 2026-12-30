@@ -1,33 +1,28 @@
 'use client';
 
 import { useTeamProfile } from '@/app/context/TeamProfileContext';
-import { MarchProfileCards } from '@/components/march/MarchCards';
+import TeamMarch from '@/app/march/components/TeamMarch';
+import type { MarchTeamView } from '@/lib/march/format';
 import type { ParsedTeamProfile } from '@/lib/rankings/profile';
 import { seasonLabel } from '@/lib/season';
 import { Lock } from 'lucide-react';
 
-// Seed projections aren't meaningful until conference play is underway
-const MARCH_PROFILE_OPENS = { month: 1, day: 1 }; // Feb 1 (0-based month)
+// Late December: by then Bracket Matrix averages dozens of brackets for the season
+const MARCH_PROFILE_OPENS = { month: 11, day: 28 }; // Dec 28 (0-based month)
 
-const opensOn = (season: number) => new Date(Date.UTC(2000 + season, MARCH_PROFILE_OPENS.month, MARCH_PROFILE_OPENS.day));
+const opensOn = (season: number) => new Date(Date.UTC(1999 + season, MARCH_PROFILE_OPENS.month, MARCH_PROFILE_OPENS.day));
 
-/** hidden: past seasons, or a team with no bracket projection; locked: before Feb 1; ready: show it */
-export function marchState(profile: ParsedTeamProfile): 'hidden' | 'locked' | 'ready' {
+/** hidden: past seasons, or a team not in the projected field (`march` is null); locked: before Dec 28; ready: show it */
+export function marchState(profile: ParsedTeamProfile, march: MarchTeamView | null): 'hidden' | 'locked' | 'ready' {
 	if (profile.season !== profile.latest_season) return 'hidden';
 	if (new Date() < opensOn(profile.season)) return 'locked';
-	const analysis = profile.march_analysis;
-	return analysis && analysis.seed_line.avg_seed !== null ? 'ready' : 'hidden';
+	return march ? 'ready' : 'hidden';
 }
 
-// The shared March cards (also on /march) in the team page's Aurora card style
-const AURORA =
-	'[&_.border-neutral-800]:border-white/10 [&_.border-neutral-800\\/50]:border-white/[0.05] [&_.rounded-lg]:rounded-xl [&_.rounded-lg]:bg-white/[0.02] ' +
-	'[&_.bg-neutral-800]:bg-white/[0.06] [&_.text-neutral-300]:text-slate-300 [&_.text-neutral-400]:text-slate-400 [&_.text-neutral-500]:text-slate-500 ' +
-	'[&_.font-bold.text-neutral-600]:text-white [&_.font-bold.text-neutral-600]:font-semibold [&_.font-bold.text-neutral-600]:text-[15px]';
-
-export default function MarchProfile() {
+// The team's March tab: the same numbers as /march, for one team (TeamMarch)
+export default function MarchProfile({ march }: { march: MarchTeamView | null }) {
 	const profile = useTeamProfile();
-	const state = marchState(profile);
+	const state = marchState(profile, march);
 
 	if (state === 'locked') {
 		const opens = opensOn(profile.season);
@@ -38,19 +33,15 @@ export default function MarchProfile() {
 				</div>
 				<div className="text-white font-medium text-[14px]">Come back later in the season</div>
 				<div className="max-w-md text-[12.5px] text-slate-500">
-					The {seasonLabel(profile.season)} March profile (seed line, historical comps and style factors) opens{' '}
+					The {seasonLabel(profile.season)} March profile (tournament odds, playstyle adjustment and champion checklist) opens{' '}
 					{opens.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}, once there are
-					enough games for seed projections to mean something.
+					enough projected brackets for seeds to mean something.
 				</div>
 			</div>
 		);
 	}
 
-	if (state !== 'ready') return null;
+	if (state !== 'ready' || !march) return null;
 
-	return (
-		<div className={AURORA}>
-			<MarchProfileCards analysis={profile.march_analysis!} factorsHref="/march/factors" />
-		</div>
-	);
+	return <TeamMarch view={march} />;
 }
